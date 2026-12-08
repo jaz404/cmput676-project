@@ -1,0 +1,16 @@
+<mujoco model="shelf">
+  <include file="scene.xml"/>
+  <worldbody>
+    <body name="obstacles">
+      <geom name="obs_shelf_back" type="box" size="0.01 0.3 0.45" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.9 0 0.45"/>
+      <geom name="obs_shelf_left" type="box" size="0.175 0.01 0.45" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.725 0.3 0.45"/>
+      <geom name="obs_shelf_right" type="box" size="0.175 0.01 0.45" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.725 -0.3 0.45"/>
+      <geom name="obs_shelf_low" type="box" size="0.175 0.3 0.01" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.725 0 0.22"/>
+      <geom name="obs_shelf_high" type="box" size="0.175 0.3 0.01" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.725 0 0.68"/>
+      <geom name="obs_shelf_top" type="box" size="0.175 0.3 0.01" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.725 0 0.9"/>
+      <geom name="obs_bin_front" type="box" size="0.01 0.15 0.06" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.4 -0.56 0.06"/>
+      <geom name="obs_bin_side" type="box" size="0.15 0.01 0.06" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.25 -0.75 0.06"/>
+      <geom name="obs_pole" type="cylinder" size="0.03 0.4" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.45 -0.3 0.4"/>
+    </body>
+  </worldbody>
+</mujoco>

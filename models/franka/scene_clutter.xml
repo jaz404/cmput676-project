@@ -2,13 +2,13 @@
   <include file="scene.xml"/>
   <worldbody>
     <body name="obstacles">
-      <geom name="obs_c1" type="cylinder" size="0.04 0.35" pos="0.45 -0.25 0.35" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5"/>
-      <geom name="obs_c2" type="cylinder" size="0.04 0.35" pos="0.45 0.25 0.35" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5"/>
-      <geom name="obs_s1" type="sphere" size="0.07" pos="0.55 0.0 0.4" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5"/>
-      <geom name="obs_s2" type="sphere" size="0.06" pos="0.35 0.05 0.62" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5"/>
-      <geom name="obs_s3" type="sphere" size="0.06" pos="0.3 -0.15 0.3" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5"/>
-      <geom name="obs_s4" type="sphere" size="0.05" pos="0.38 0.4 0.45" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5"/>
-      <geom name="obs_table" type="box" size="0.3 0.6 0.01" pos="0.55 0.0 0.0" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5"/>
+      <geom name="obs_c1" type="cylinder" size="0.04 0.35" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.45 -0.25 0.35"/>
+      <geom name="obs_c2" type="cylinder" size="0.04 0.35" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.45 0.25 0.35"/>
+      <geom name="obs_s1" type="sphere" size="0.07" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.55 0 0.4"/>
+      <geom name="obs_s2" type="sphere" size="0.06" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.35 0.05 0.62"/>
+      <geom name="obs_s3" type="sphere" size="0.06" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.3 -0.15 0.3"/>
+      <geom name="obs_s4" type="sphere" size="0.05" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.38 0.4 0.45"/>
+      <geom name="obs_table" type="box" size="0.3 0.6 0.01" contype="0" conaffinity="0" rgba="1 0.2 0.2 0.5" pos="0.55 0 0"/>
     </body>
   </worldbody>
 </mujoco>
