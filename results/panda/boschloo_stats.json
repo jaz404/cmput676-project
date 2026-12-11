@@ -1,0 +1,58 @@
+{
+  "olc_l1_swept_vs_pid": {
+    "collision_reduction": {
+      "proposed_rate": 0.37142857142857144,
+      "baseline_rate": 0.42857142857142855,
+      "statistic": 0.4037624018462957,
+      "pvalue": 0.3309070664690465
+    },
+    "success_improvement": {
+      "proposed_rate": 0.37142857142857144,
+      "baseline_rate": 0.5714285714285714,
+      "statistic": 0.9726684598317638,
+      "pvalue": 0.9581527964117136
+    }
+  },
+  "olc_l1_swept_vs_replan": {
+    "collision_reduction": {
+      "proposed_rate": 0.37142857142857144,
+      "baseline_rate": 0.45714285714285713,
+      "statistic": 0.31394064356950474,
+      "pvalue": 0.2415845688562941
+    },
+    "success_improvement": {
+      "proposed_rate": 0.37142857142857144,
+      "baseline_rate": 0.4857142857142857,
+      "statistic": 0.886509373923112,
+      "pvalue": 0.8349070924979997
+    }
+  },
+  "olc_quad_swept_vs_pid": {
+    "collision_reduction": {
+      "proposed_rate": 0.6571428571428571,
+      "baseline_rate": 0.42857142857142855,
+      "statistic": 0.9849599494821468,
+      "pvalue": 0.9741603125743388
+    },
+    "success_improvement": {
+      "proposed_rate": 0.22857142857142856,
+      "baseline_rate": 0.5714285714285714,
+      "statistic": 0.999345891650579,
+      "pvalue": 0.9983485686240497
+    }
+  },
+  "olc_quad_swept_vs_replan": {
+    "collision_reduction": {
+      "proposed_rate": 0.6571428571428571,
+      "baseline_rate": 0.45714285714285713,
+      "statistic": 0.973283034314283,
+      "pvalue": 0.9555899701799173
+    },
+    "success_improvement": {
+      "proposed_rate": 0.22857142857142856,
+      "baseline_rate": 0.4857142857142857,
+      "statistic": 0.9940690326990239,
+      "pvalue": 0.9884826141268491
+    }
+  }
+}

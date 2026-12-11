@@ -56,13 +56,18 @@ class TrajOptReplanController:
         max_total_steps: int = 900,
         goal_tol: float = 0.05,
         vel_tol: float = 0.10,
+        initial_plan: TrajOptPlan | None = None,
     ) -> ControllerResult:
         state = env.reset(q0=q_start)
         self.planner.update_obstacles(state.obstacle_poses)
         if collision_bridge is not None:
             collision_bridge.update_obstacles(state.obstacle_poses)
 
-        plan: TrajOptPlan = self.planner.plan_to_joint_goal(q_start, q_goal)
+        plan: TrajOptPlan = (
+            initial_plan
+            if initial_plan is not None
+            else self.planner.plan_to_joint_goal(q_start, q_goal)
+        )
         initial_plan_time = plan.plan_time_s
         total_plan_time = initial_plan_time
 
@@ -150,15 +155,21 @@ class TrajOptReplanController:
                 self.planner.update_obstacles(pred_poses)
                 last_replan_obs = {k: (v[0].copy(), v[1].copy()) for k, v in state.obstacle_poses.items()}
 
-                # Replan from current state (or predicted state after small latency)
-                new_plan = self.planner.plan_to_joint_goal(
-                    q_start=state.q,
-                    q_goal=q_goal,
-                    dq_start=None if self.hold_during_replan else state.dq,
-                    seed_waypoints=plan.qs[plan_idx:],
-                    min_duration_s=max(0.4, (T - plan_idx) * env.control_dt * 0.5),
-                    use_fallback=True,
-                )
+                # Replan online using fast TrajOptPipeline (+ escape_margin), never hanging on OMPL
+                orig_pipe = self.planner.pipeline
+                self.planner.pipeline = "TrajOptPipeline"
+                try:
+                    new_plan = self.planner.plan_to_joint_goal(
+                        q_start=state.q,
+                        q_goal=q_goal,
+                        dq_start=None if self.hold_during_replan else state.dq,
+                        seed_waypoints=plan.qs[plan_idx:],
+                        min_duration_s=max(0.4, (T - plan_idx) * env.control_dt * 0.5),
+                        use_fallback=True,
+                        allow_ompl_fallback=False,
+                    )
+                finally:
+                    self.planner.pipeline = orig_pipe
                 total_plan_time += new_plan.plan_time_s
 
                 # Simulate physical robot execution during replanning wall-clock latency

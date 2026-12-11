@@ -176,6 +176,22 @@ def run_benchmark(
         # Complex static scenes benefit from OMPL seeding as the primary pipeline
         primary_pipeline = "FreespacePipeline" if sname in ("shelf", "clutter") else "TrajOptPipeline"
 
+        # Compute one shared nominal initial plan per (scene, seed) so every controller
+        # starts from the exact same TrajOpt trajectory
+        init_planner = TrajOptPlanner(
+            cfg,
+            obstacles=obstacles,
+            control_dt=control_dt,
+            pipeline=primary_pipeline,
+            safety_margin=safety_margin,
+        )
+        shared_plan = init_planner.plan_to_joint_goal(q_start, q_goal)
+        print(
+            f"=== [{cfg.name} | {sname}] nominal plan: ok={shared_plan.successful} "
+            f"pipe={shared_plan.pipeline_used} steps={len(shared_plan.qs)} "
+            f"t_plan={shared_plan.plan_time_s:.2f}s ==="
+        )
+
         for seed in seed_list:
             dist_suite = build_disturbance_suite(seed=seed)
             if dist_names is not None:
@@ -203,9 +219,9 @@ def run_benchmark(
                     )
                     ctrl = builder(planner, bridge, seed)
                     if isinstance(ctrl, OLCController):
-                        res = ctrl.run(env, q_start, q_goal)
+                        res = ctrl.run(env, q_start, q_goal, initial_plan=shared_plan)
                     else:
-                        res = ctrl.run(env, q_start, q_goal, collision_bridge=bridge)
+                        res = ctrl.run(env, q_start, q_goal, collision_bridge=bridge, initial_plan=shared_plan)
 
                     m = compute_episode_metrics(
                         res, cfg, scenario=sname, disturbance=d_name, seed=seed, controller_label=ctrl_name

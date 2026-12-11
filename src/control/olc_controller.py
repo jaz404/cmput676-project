@@ -259,6 +259,7 @@ class OLCController:
         max_hold_steps: int = 150,
         goal_tol: float = 0.05,
         vel_tol: float = 0.10,
+        initial_plan: TrajOptPlan | None = None,
     ) -> ControllerResult:
         if not self._initialized_dynamics:
             self._init_linear_model(env)
@@ -270,7 +271,11 @@ class OLCController:
         state = env.reset(q0=q_start)
         self.planner.update_obstacles(state.obstacle_poses)
         self.bridge.update_obstacles(state.obstacle_poses)
-        plan: TrajOptPlan = self.planner.plan_to_joint_goal(q_start, q_goal)
+        plan: TrajOptPlan = (
+            initial_plan
+            if initial_plan is not None
+            else self.planner.plan_to_joint_goal(q_start, q_goal)
+        )
 
         if not plan.successful:
             return ControllerResult(

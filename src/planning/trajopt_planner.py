@@ -172,8 +172,9 @@ class TrajOptPlanner:
         self,
         program: MotionProgram,
         use_fallback: bool = True,
+        allow_ompl_fallback: bool = True,
     ) -> tuple[object, float, str]:
-        """Run primary pipeline, falling back to escape_margin and FreespacePipeline if needed."""
+        """Run primary pipeline, falling back to escape_margin and optionally FreespacePipeline."""
         attempts: list[tuple[str, str, float]] = [
             (self.pipeline, self.pipeline, self.safety_margin),
         ]
@@ -181,13 +182,14 @@ class TrajOptPlanner:
             attempts.append(
                 (f"escape@{self.escape_margin:g}m", "TrajOptPipeline", self.escape_margin)
             )
-            if self.pipeline != "FreespacePipeline":
+            if allow_ompl_fallback:
+                if self.pipeline != "FreespacePipeline":
+                    attempts.append(
+                        ("FreespacePipeline", "FreespacePipeline", self.safety_margin)
+                    )
                 attempts.append(
-                    ("FreespacePipeline", "FreespacePipeline", self.safety_margin)
+                    (f"FreespacePipeline@{self.escape_margin:g}m", "FreespacePipeline", self.escape_margin)
                 )
-            attempts.append(
-                (f"FreespacePipeline@{self.escape_margin:g}m", "FreespacePipeline", self.escape_margin)
-            )
 
         t0 = time.perf_counter()
         last_res = None
@@ -208,6 +210,7 @@ class TrajOptPlanner:
         seed_waypoints: np.ndarray | None = None,
         min_duration_s: float = 1.0,
         use_fallback: bool = True,
+        allow_ompl_fallback: bool = True,
     ) -> TrajOptPlan:
         """Plan collision-free trajectory from q_start to q_goal and time-parameterize."""
         q0 = np.asarray(q_start, dtype=float)
@@ -232,7 +235,9 @@ class TrajOptPlanner:
             )
         program.move_to(StateTarget(qg, names=self.joint_names))
 
-        res, plan_time_s, used_label = self._solve_program(program, use_fallback=use_fallback)
+        res, plan_time_s, used_label = self._solve_program(
+            program, use_fallback=use_fallback, allow_ompl_fallback=allow_ompl_fallback
+        )
 
         if res is None or not res.successful or len(res.trajectory) < 2:
             return TrajOptPlan(
@@ -332,29 +337,43 @@ class TrajOptPlanner:
         waypoints: np.ndarray,
         dq_start: np.ndarray | None = None,
         min_duration_s: float = 1.0,
+        max_duration_s: float = 25.0,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Fit a smooth C2 spline and resample as an exact discrete double-integrator trajectory."""
         n = self.cfg.n_dof
+        # Drop near-duplicate interior waypoints to avoid degenerate spline knots
+        if len(waypoints) > 2:
+            keep = [0]
+            for i in range(1, len(waypoints) - 1):
+                if float(np.linalg.norm(waypoints[i] - waypoints[keep[-1]])) > 1e-5:
+                    keep.append(i)
+            keep.append(len(waypoints) - 1)
+            waypoints = waypoints[keep]
+
         diffs = np.abs(np.diff(waypoints, axis=0))
         v_lim = self.cfg.vel_limits * self.speed_scale
         a_lim = self.cfg.acc_limits * self.speed_scale
 
         seg_times = np.maximum(np.max(diffs / v_lim[None, :], axis=1) * 1.4, 0.05)
-        total_t = max(float(np.sum(seg_times)), float(min_duration_s))
+        total_t = min(max(float(np.sum(seg_times)), float(min_duration_s)), float(max_duration_s))
         seg_times = seg_times * (total_t / float(np.sum(seg_times)))
         knot_t = np.concatenate([[0.0], np.cumsum(seg_times)])
 
-        dq0 = np.zeros(n) if dq_start is None else np.asarray(dq_start, dtype=float)
+        dq0 = np.zeros(n) if dq_start is None else np.clip(np.asarray(dq_start, dtype=float), -v_lim, v_lim)
         cs = CubicSpline(knot_t, waypoints, bc_type=((1, dq0), (1, np.zeros(n))))
 
         for _ in range(5):
-            t_dense = np.linspace(0.0, knot_t[-1], max(100, int(knot_t[-1] / self.control_dt)))
+            t_dense = np.linspace(0.0, knot_t[-1], min(2000, max(100, int(knot_t[-1] / self.control_dt))))
             v_peak = np.max(np.abs(cs(t_dense, 1)) / v_lim[None, :])
             a_peak = np.max(np.abs(cs(t_dense, 2)) / a_lim[None, :])
-            scale = max(float(v_peak), float(np.sqrt(max(a_peak, 1e-9))), 1.0)
-            if scale <= 1.02:
+            scale = min(max(float(v_peak), float(np.sqrt(max(a_peak, 1e-9))), 1.0), 2.5)
+            if scale <= 1.02 or knot_t[-1] >= max_duration_s:
                 break
-            knot_t = knot_t * scale
+            new_total = min(float(knot_t[-1]) * scale, float(max_duration_s))
+            knot_t = knot_t * (new_total / float(knot_t[-1]))
+            # Dampen initial velocity boundary if dilation hits the ceiling
+            if new_total >= max_duration_s:
+                dq0 = np.zeros(n)
             cs = CubicSpline(knot_t, waypoints, bc_type=((1, dq0), (1, np.zeros(n))))
 
         n_steps = max(2, int(np.ceil(knot_t[-1] / self.control_dt)))
