@@ -80,6 +80,30 @@ yellow dots are the plan made at the current waypoint, and the trail turns red d
 
 To add motion to an obstacle, give its tuple a fifth element, e.g.
 `dict(vel=(0, -0.3, 0))` or `dict(amp=(0.25, 0, 0), period=3.0, phase=0.0)` (see `src/scenes.py`).
+
+### Online Learning Control (OLC) & Disturbance Benchmark
+
+The merged codebase adds a torque-controlled / 1 kHz computed-torque MuJoCo environment
+(`src/env.py`) with physical disturbance injection (`src/disturbances.py`: unmodeled payload mass,
+sinusoidal/Gaussian/adversarial external wrenches, communication delays, and moving obstacles),
+a Tesseract discrete/swept-volume `CollisionBridge` (`src/planning/collision_bridge.py`), and
+three compared control approaches (`src/control/`):
+
+- `OfflinePidController`: offline TrajOpt + delay-tolerant PID tracking
+- `TrajOptReplanController`: online TrajOpt replanning with escape-margin & OMPL fallbacks, optional obstacle lookahead, and wall-clock latency modeling
+- `OLCController`: inner-loop Online Learning Control (both Snyder et al. quadratic min-max trust-region and TrajOpt L1-hinge OSQP modes, with discrete or swept-volume collision checks)
+
+```bash
+# Run the unified benchmark on Kinova Gen3 or Franka Panda
+python -m src.eval.run_benchmark --robot gen3 --quick
+python -m src.eval.run_benchmark --robot panda --scenes pillar shelf dynamic --seeds 0 1 2
+
+# Run unit and smoke tests (both gen3 and panda)
+pytest -v tests/
+```
+
+The original `ilya/` implementation is preserved unchanged under `ilya_original/` for reference.
+
 ## Adding a robot
 
 1. Put its MuJoCo model (with a `scene.xml`) under `models/`.

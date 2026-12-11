@@ -137,6 +137,38 @@ def get(name, robot):
     return s["obstacles"], np.array(start, float), np.array(goal, float)
 
 
+def to_obstacle_specs(name, obs_speed=1.0):
+    """Convert SCENES[name]['obstacles'] into list[ObstacleSpec] for MujocoArmEnv / TrajOptPlanner / CollisionBridge."""
+    try:
+        from src.disturbances import ObstacleSpec
+    except ImportError:
+        from disturbances import ObstacleSpec
+
+    specs = []
+    for ob in SCENES[name]["obstacles"]:
+        oname, kind, size, pos = ob[:4]
+        mo = motion(ob)
+        rgba = (1.0, 0.5, 0.1, 0.65) if mo else (1.0, 0.2, 0.2, 0.6)
+        traj_fn = None
+        if mo:
+            def _make_fn(obs_tuple, spd):
+                def _fn(t):
+                    return obstacle_pos(obs_tuple, t * spd), np.array([1.0, 0.0, 0.0, 0.0])
+                return _fn
+            traj_fn = _make_fn(ob, float(obs_speed))
+        specs.append(
+            ObstacleSpec(
+                name=f"obs_{oname}",
+                shape=kind,
+                size=tuple(float(v) for v in size),
+                pos=tuple(float(v) for v in pos),
+                rgba=rgba,
+                trajectory_fn=traj_fn,
+            )
+        )
+    return specs
+
+
 PLANNERS = ("base", "replan")
 
 
