@@ -890,7 +890,14 @@ On dynamic obstacles (Suite~B), TrajOpt Replan triggers an average of $26.57$ re
 
 \subsection{Qualitative Trajectory Comparison}
 
-Side-by-side playback in the multi-robot MuJoCo visualization corroborates the quantitative results. On Dynamic and Dynamic Hard, Offline PID follows the nominal corridor into the approaching sphere; TrajOpt Replan avoids slower obstacles via its $0.12\text{ s}$ velocity lookahead and zero-margin escape retry, but its $0.5\text{ s}$ replan cooldown and solve latency still leave the arm vulnerable to the second oscillating obstacle in Dynamic Hard; and OLC-$\ell_1$ (Swept) continuously adapts around both moving spheres at $50\text{ Hz}$ via velocity-shifted signed-distance constraints. On Shelf and Clutter under the $1.5\text{ kg}$ payload, the shared integral term compensates for gravity droop so OLC-$\ell_1$ (Swept) clears the tabletop and shelf panels while preserving smooth tracking outside the $2.5\text{ cm}$ collision buffer.
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\textwidth]{results/combined/rollout_comparison.png}
+    \caption{MuJoCo rollout snapshots for the Franka Panda on Dynamic Hard under Combined Hard ($1.2\text{ kg}$ payload, $10\text{ N}$ sinusoidal wrench, and $40\text{ ms}$ communication delay) at $t = 2.0\text{ s}$ (top) and $t = 5.4\text{ s}$ (bottom). Red geometry denotes the static pillar, orange spheres denote moving obstacles, and the green sphere marks the target end-effector position. Offline PID ($48$ colliding steps, $-1.0\text{ cm}$ min clearance) and TrajOpt Replan ($105$ colliding steps, $-2.1\text{ cm}$ min clearance, $T_{\mathrm{total}} = 18.1\text{ s}$) collide with the pillar and moving obstacles, whereas OLC-$\ell_1$ (Swept) arcs cleanly around both moving spheres along the blue path to reach the goal with zero collisions ($+1.7\text{ cm}$ min clearance, $T_{\mathrm{total}} = 7.4\text{ s}$).}
+    \label{fig:video_keyframe}
+\end{figure}
+
+Side-by-side playback in the multi-robot MuJoCo visualization corroborates the quantitative results (Figure~\ref{fig:video_keyframe}). On Dynamic and Dynamic Hard, Offline PID follows the nominal corridor into the approaching sphere; TrajOpt Replan avoids slower obstacles via its $0.12\text{ s}$ velocity lookahead and zero-margin escape retry, but its $0.5\text{ s}$ replan cooldown and solve latency still leave the arm vulnerable to the second oscillating obstacle in Dynamic Hard; and OLC-$\ell_1$ (Swept) continuously adapts around both moving spheres at $50\text{ Hz}$ via velocity-shifted signed-distance constraints. On Shelf and Clutter under the $1.5\text{ kg}$ payload, the shared integral term compensates for gravity droop so OLC-$\ell_1$ (Swept) clears the tabletop and shelf panels while preserving smooth tracking outside the $2.5\text{ cm}$ collision buffer.
 
 
 \section{Discussion and Limitations}
