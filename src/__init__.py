@@ -1,4 +1,4 @@
-"""Merged TrajOpt + Online Learning Control (OLC) package for robotic manipulators."""
+"""TrajOpt + Online Learning Control (OLC) package for robotic manipulators."""
 import os
 
 # Prevent OpenBLAS/OMP thread oversubscription on small (~150x150) trust-region eigendecompositions

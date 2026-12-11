@@ -215,7 +215,7 @@ def run_benchmark(
                         safety_margin=safety_margin,
                     )
                     bridge = CollisionBridge(
-                        cfg, obstacles=obstacles, d_safe=safety_margin, d_check=0.18, max_pairs=6
+                        cfg, obstacles=obstacles, d_safe=min(safety_margin, 0.025), d_check=0.18, max_pairs=6
                     )
                     ctrl = builder(planner, bridge, seed)
                     if isinstance(ctrl, OLCController):
@@ -251,7 +251,7 @@ def run_benchmark(
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Run Merged TrajOpt + OLC Manipulator Benchmark")
+    ap = argparse.ArgumentParser(description="Run TrajOpt + OLC Manipulator Benchmark")
     ap.add_argument("--robot", default="gen3", choices=list(robots.ROBOTS))
     ap.add_argument("--scenes", nargs="+", default=None, choices=list(scenes.SCENES))
     ap.add_argument("--disturbances", nargs="+", default=None)

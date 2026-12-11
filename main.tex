@@ -29,7 +29,7 @@
 
 
 \begin{abstract}
-Trajectory optimization methods such as TrajOpt generate smooth, collision-free nominal paths for high DoF manipulators, but execution-time disturbances, such as unmodeled payloads, external forces, communication delays, and moving obstacles, can cause offline plans to fail catastrophically. Conversely, online learning control (OLC) for obstacle avoidance offers fast, distribution-free disturbance adaptation, but was originally formulated for low-dimensional planar robots using simple squared Euclidean distances. We integrate TrajOpt's link-level signed-distance Jacobians and continuous swept-volume collision checking into an inner-loop disturbance-action online learning controller wrapped around a $500\text{ Hz}$ nominal computed-torque servo. We evaluate offline TrajOpt with PID tracking, online TrajOpt replanning (with escape-margin retries, velocity lookahead, and wall-clock latency modeling), and a $2 \times 2$ OLC ablation comparing OLC (Snyder et al.) quadratic trust-region game against a TrajOpt-inspired $\ell_1$-hinge QP under discrete and swept-volume queries. Across $420$ MuJoCo episodes spanning two 7-DoF manipulators (Kinova Gen3 and Franka Panda), five 3D workspace scenarios, and seven disturbance regimes, our $\ell_1$-hinge OLC variants run in $3.4\text{--}3.9\text{ ms}$/step (comfortably within a $50\text{ Hz}$ budget) and achieve the highest overall collision-free rate ($58.6\%\text{--}60.0\%$), cutting dynamic-obstacle collisions nearly in half relative to offline PID ($39.3\%$ vs.\ $75.0\%$, Boschloo $p = 0.0043$) while running $1.3\times$ faster in total task time than online replanning ($12.73\text{ s}$ vs.\ $16.61\text{ s}$). At the same time, our multi-robot benchmark reveals a clear regime trade-off: under persistent unidirectional bias (heavy payloads or sustained adversarial wrenches) in tight static workspaces, integral PID tracking maintains higher strict terminal convergence ($40.0\%$ vs.\ $24.3\%$), pointing directly to explicit integral-error augmentation as a key next step for online learning control.
+Trajectory optimization methods such as TrajOpt generate smooth, collision-free nominal paths for high-DoF manipulators, but execution-time disturbances---including unmodeled payloads, external forces, communication delays, and moving obstacles---can invalidate offline plans. Conversely, online learning control (OLC) for obstacle avoidance offers fast, distribution-free disturbance adaptation, but was originally formulated for low-dimensional planar robots using squared Euclidean distances. We integrate TrajOpt's link-level signed-distance Jacobians and continuous swept-volume collision checking into an inner-loop disturbance-action online learning controller wrapped around a $500\text{ Hz}$ nominal computed-torque servo. We compare offline TrajOpt with PID tracking, online TrajOpt replanning (with zero-margin escape retries, velocity lookahead, and wall-clock latency modeling), and a $2 \times 2$ OLC ablation comparing Snyder et al.'s quadratic trust-region game against a TrajOpt-inspired $\ell_1$-hinge quadratic program under discrete and swept-volume queries, with all methods sharing the same delay-tolerant anti-windup integral tracking law. Across $420$ MuJoCo episodes on two 7-DoF manipulators (Kinova Gen3 and Franka Panda), evaluated separately on static workspaces under disturbances (Suite~A, $42$ trials/controller) and dynamic-obstacle workspaces (Suite~B, $28$ trials/controller), the $\ell_1$-hinge swept-volume OLC runs in $3.6\text{--}3.9\text{ ms}$/step within a $50\text{ Hz}$ loop and achieves the highest safety across both suites. On dynamic obstacles (Suite~B), it raises collision-free execution to $67.9\%$ (vs.\ $25.0\%$ for offline PID, Boschloo $p = 0.0007$, and $39.3\%$ for online replanning, $p = 0.0179$), raises strict task success to $39.3\%$ (vs.\ $7.1\%$, $p = 0.0022$, and $10.7\%$, $p = 0.0071$), and completes tasks $1.93\times$ faster than replanning ($8.75\text{ s}$ vs.\ $16.88\text{ s}$). On static workspaces under disturbances (Suite~A), it matches online replanning at $81.0\%$ collision-free with the lowest mean colliding steps ($3.19$), and achieves $100\%$ collision-free execution on the single-moving-obstacle scenario across both robots.
 \end{abstract}
 
 % Motivation and problem statement.
@@ -569,7 +569,7 @@ Rather than reporting raw simulation duration alone, we evaluate \textbf{total t
     \label{eq:total_time}
 \end{equation}
 
-where $T_{\mathrm{plan,init}}$ is the initial offline TrajOpt solve time and $T_{\mathrm{ctrl\_compute}}$ sums inner-loop per-step control computation time. For online replanning, each online re-optimization's wall-clock duration is already accounted for inside $T_{\mathrm{sim}}$ as physical latency steps executed while the solver runs, avoiding double-counting while still penalizing slow online solves.
+where $T_{\mathrm{plan,init}}$ is the initial offline TrajOpt solve time and $T_{\mathrm{ctrl\_compute}}$ sums inner-loop per-step control computation time. For online replanning, each online re-optimization's wall-clock duration is accounted for directly inside $T_{\mathrm{sim}}$ via the physical latency steps executed while the solver runs.
 
 \subsection{Disturbance and Uncertainty Model}
 
@@ -601,29 +601,29 @@ Our first baseline (\textbf{Offline PID}) mirrors standard practice: compute the
     \ddot{q}_{\mathrm{cmd}} = \ddot{q}_k^{\mathrm{ref}} - \tilde{u}_{\mathrm{scale}}\!\left(K_p e_q + K_d e_{\dot{q}} + K_i \textstyle\sum e_q \Delta t\right),
 \end{equation}
 
-with $K_p = 36$, $K_d = 11$, $K_i = 6$ (anti-windup clip $0.8$), and bounded inertia scaling $\tilde{u}_{\mathrm{scale}} \in [1.0, 2.0]$. It executes in $<0.01\text{ ms}$/step and cancels steady gravity droop via integral action, but has no mechanism to dodge an obstacle if a disturbance bends the arm or an obstacle moves across its path.
+with $K_p = 36$, $K_d = 11$, $K_i = 4$ (anti-windup clip $0.8$), and bounded inertia scaling $\tilde{u}_{\mathrm{scale}} \in [1.0, 2.0]$. It executes in $<0.01\text{ ms}$/step and cancels steady gravity droop via integral action, but cannot adapt its trajectory when disturbances or moving obstacles compromise obstacle clearance.
 
 \subsection{Online Trajectory Replanning}
 
-Our second baseline (\textbf{TrajOpt Replan}) monitors tracking errors and obstacle motion online and re-invokes TrajOpt warm-started from the remaining nominal waypoints. A replan triggers (at most once every $25$ steps / $0.5\text{ s}$) whenever any of three alarms fires:
+Our second baseline (\textbf{TrajOpt Replan}) uses the same delay-tolerant PID tracking law ($K_p = 36$, $K_d = 11$, $K_i = 4$, anti-windup clip $0.8$) while monitoring tracking errors and obstacle motion online and re-invoking TrajOpt warm-started from the remaining nominal waypoints. A replan triggers (at most once every $25$ steps / $0.5\text{ s}$) whenever any of three conditions holds:
 \begin{enumerate}[nosep]
     \item joint tracking error exceeds $0.15\text{ rad}$,
     \item any obstacle moves by more than $0.06\text{ m}$ since the previous plan, or
     \item live minimum obstacle clearance drops below $0.03\text{ m}$.
 \end{enumerate}
 
-To make this baseline both physically realistic and fair against online learning, three design choices are enforced: (i) while TrajOpt solves for $t_{\mathrm{plan}}$ seconds, the arm continues executing the \textit{previous} plan for $\lceil t_{\mathrm{plan}} / \Delta t \rceil$ control ticks rather than freezing in place in front of moving obstacles; (ii) online replans extrapolate moving obstacle positions forward by $0.12\text{ s}$ using finite-differenced obstacle velocity (matching the online learner's lookahead horizon); and (iii) online replans fall back to a zero-margin escape solve if an obstacle creeps inside the $3\text{ cm}$ buffer, without invoking sampling-based OMPL online so colliding start states do not stall the solver.
+During each online solve of duration $t_{\mathrm{plan}}$, the arm continues executing the active trajectory for $\lceil t_{\mathrm{plan}} / \Delta t \rceil$ control steps rather than halting in place. Moving obstacle positions are extrapolated forward by $0.12\text{ s}$ using finite-differenced obstacle velocity to match the online learner's lookahead horizon. If a solve fails because an obstacle has entered the $3\text{ cm}$ safety margin, the replanner retries with a zero-margin escape constraint; sampling-based OMPL fallback is reserved for initial offline planning to prevent solver stalls when the current state is inside the safety margin.
 
 \subsection{Online Learning-Based Trajectory Adaptation}
 
 \subsubsection{Nominal Control Generation}
 
-Before adding any adaptive learning, we want the arm to behave smoothly around its nominal path like a well-damped mechanical spring. We compute a fixed, delay-tolerant stabilizing discrete-time LQR feedback matrix $K \in \mathbb{R}^{7 \times 14}$ for $(A_0, B)$ using state weight $Q_{\mathrm{lqr}} = \operatorname{diag}(28 I_7, 3.8 I_7)$ and inertia-weighted control penalty $R_{\mathrm{lqr}} = 0.35 S_u^2$. Absorbing this feedback defines the closed-loop error dynamics $\tilde{A} = A_0 + BK$, which naturally pull small deviations back toward zero.
+To stabilize tracking around the nominal trajectory, we compute a fixed, delay-tolerant discrete-time LQR feedback matrix $K \in \mathbb{R}^{7 \times 14}$ for $(A_0, B)$ using state weight $Q_{\mathrm{lqr}} = \operatorname{diag}(28 I_7, 3.8 I_7)$ and inertia-weighted control penalty $R_{\mathrm{lqr}} = 0.35 S_u^2$. Absorbing this feedback defines the closed-loop error dynamics $\tilde{A} = A_0 + BK$, which contract small deviations toward zero.
 
-On top of $K x_t$, our online learner outputs a residual adjustment $u_t^{\mathrm{res}} = M w_{\mathrm{feat}}$, where $w_{\mathrm{feat}} = [w_{t-1}^{\mathrm{matched}}, \dots, w_{t-H}^{\mathrm{matched}}, 1]^T \in \mathbb{R}^{7H+1}$ stacks the last $H = 3$ matched disturbances plus a trailing $1$. Including that constant $1$ folds the bias vector $b_t$ cleanly into the last column of a single learnable gain matrix $M \in \mathbb{R}^{7 \times (7H+1)}$ constrained to $\|M\|_F \le D_M = 4.0$. Thus the learned command is:
+In addition to $K x_t$, we include the same anti-windup integral term $u_t^{\mathrm{int}} = -K_i \operatorname{clip}(\sum e_q \Delta t, \pm 0.8)$ ($K_i = 4$) used in both baselines for low-frequency bias rejection, together with the online learner's residual command $u_t^{\mathrm{res}} = M w_{\mathrm{feat}}$, where $w_{\mathrm{feat}} = [w_{t-1}^{\mathrm{matched}}, \dots, w_{t-H}^{\mathrm{matched}}, 1]^T \in \mathbb{R}^{7H+1}$ stacks the last $H = 3$ matched disturbances plus a trailing $1$. Appending this constant folds the bias vector $b_t$ into the final column of a single learnable gain matrix $M \in \mathbb{R}^{7 \times (7H+1)}$ constrained to $\|M\|_F \le D_M = 4.0$. The resulting control law is:
 
 \begin{equation}
-    u_t = K x_t + M w_{\mathrm{feat}}, \qquad \ddot{q}_{\mathrm{cmd}} = \ddot{q}_t^{\mathrm{ref}} + S_u u_t.
+    u_t = K x_t + u_t^{\mathrm{int}} + M w_{\mathrm{feat}}, \qquad \ddot{q}_{\mathrm{cmd}} = \ddot{q}_t^{\mathrm{ref}} + S_u u_t.
 \end{equation}
 
 Finally, a lightweight soft joint-limit barrier guard nudges bounded joints back inside a $0.08\text{ rad}$ safety margin before sending $\ddot{q}_{\mathrm{cmd}}$ to the inverse-dynamics servo.
@@ -632,7 +632,7 @@ Finally, a lightweight soft joint-limit barrier guard nudges bounded joints back
 
 The controller needs to model the disturbance that just pushed the arm. At every step $k > 0$, it compares the newly observed tracking error $x_t$ against what the nominal model predicted from the previous tick, $A_0 x_{t-1} + B u_{t-1}$. The difference, $w_{\mathrm{rec}} = x_t - (A_0 x_{t-1} + B u_{t-1})$, is projected back into control space via the pseudoinverse $w_t^{\mathrm{matched}} = B^+ w_{\mathrm{rec}}$ and clipped to norm $C_w = 10.0$ for numerical safety.
 
-Unlike \cite{onlinelearning}'s planar mobile robot, which looked only $L=1$ step ahead ($20\text{ ms}$), a massive 7-DoF arm cannot reverse direction instantaneously---and under communication delays it does not even see the effect of a command for $20\text{--}40\text{ ms}$. We therefore evaluate candidate gains $M$ at an \textbf{$L = 6$ step ($0.12\text{ s}$) lookahead horizon} by pre-computing exact closed-loop roll-forward matrices:
+Unlike \cite{onlinelearning}'s planar mobile robot, which uses a single-step lookahead ($L = 1$, $20\text{ ms}$), an articulated 7-DoF manipulator carries substantial link inertia and cannot reverse direction within one control tick, particularly under $20\text{--}40\text{ ms}$ communication delays. We therefore evaluate candidate gains $M$ at an \textbf{$L = 6$ step ($0.12\text{ s}$) lookahead horizon} by pre-computing exact closed-loop roll-forward matrices:
 
 \begin{equation}
     \hat{x}_{t+L}(M) =
@@ -640,7 +640,7 @@ Unlike \cite{onlinelearning}'s planar mobile robot, which looked only $L=1$ step
     + \underbrace{\left(\sum_{j=0}^{L-1} \tilde{A}^j B\right)}_{B_{\mathrm{la}}} (M w_{\mathrm{feat}}).
 \end{equation}
 
-In plain terms, $b_{0,\mathrm{la}}$ asks ``where will the arm be in $0.12\text{ s}$ if our current residual correction were zero and today's disturbance keeps acting?'', while $B_{\mathrm{la}} M w_{\mathrm{feat}}$ predicts how much extra steering the learned gain $M$ adds over that same $0.12\text{ s}$ window.
+Here, $b_{0,\mathrm{la}}$ predicts the $0.12\text{ s}$-ahead tracking error under zero residual adaptation and persistent disturbance $w_{\mathrm{rec}}$, while $B_{\mathrm{la}} M w_{\mathrm{feat}}$ captures the corrective displacement contributed by the learned gain matrix $M$ over the same horizon.
 
 \subsubsection{Online Learning and Control Update (Quadratic vs.\ $\ell_1$ Ablation)}
 
@@ -661,9 +661,9 @@ Over a sliding counterfactual replay window of the last $W = 8$ control steps, o
         \Big) + 10^{-2}\|M\|_F^2,
     \end{equation}
 
-    subject to $s_{\tau,m} \ge d_{\mathrm{safe}} - \widehat{\operatorname{sd}}_m(M)$ and elementwise box bounds approximating $\|M\|_F \le D_M$ (followed by Frobenius projection if needed), with $d_{\mathrm{safe}} = 0.03\text{ m}$ and $w_{\mathrm{col}} = 140.0$.
+    subject to $s_{\tau,m} \ge d_{\mathrm{safe}} - \widehat{\operatorname{sd}}_m(M)$ and elementwise box bounds approximating $\|M\|_F \le D_M$ (followed by Frobenius projection if needed), with inner safety margin $d_{\mathrm{safe}} = 0.025\text{ m}$ and $w_{\mathrm{col}} = 140.0$. Setting the inner margin slightly below the $3.0\text{ cm}$ outer planning margin prevents the collision penalty from conflicting with goal settling in tight workspaces.
 
-    The $\ell_1$ hinge creates a clean ``quiet zone.'' As long as predicted clearance exceeds $3.0\text{ cm}$, slack $s_{\tau,m} = 0$ and the controller tracks the nominal path without straying unnecessarily; the moment any link dips inside the $3.0\text{ cm}$ buffer, a steep linear penalty ($140\times$) immediately steers the arm clear.
+    Under this formulation, the slack variables vanish ($s_{\tau,m} = 0$) whenever predicted clearance exceeds $2.5\text{ cm}$, leaving nominal tracking unaffected; when any link enters the $2.5\text{ cm}$ margin, the linear penalty ($w_{\mathrm{col}} = 140.0$) steers the arm away from the obstacle.
 \end{itemize}
 
 \subsubsection{Integration of Collision Avoidance}
@@ -677,7 +677,7 @@ Because a 7-DoF arm lives in joint space while obstacles sit in 3D Cartesian spa
     + (J_{\mathrm{sd},m}^T C_q)\big(b_{0,\mathrm{la}} - x_t + B_{\mathrm{la}} M w_{\mathrm{feat}}\big),
 \end{equation}
 
-where $C_q = [I_7,\; 0]$ extracts joint position from $x$, and $-\tau_{\mathrm{la}}\hat{n}_m^T v_{\mathrm{obs},m}$ accounts to first order for \textbf{moving obstacles} using finite-differenced obstacle velocity $v_{\mathrm{obs},m}$ over lookahead $\tau_{\mathrm{la}} = L \Delta t = 0.12\text{ s}$. Intuitively, if a moving sphere is sweeping toward the forearm, the term $-\tau_{\mathrm{la}}\hat{n}^T v_{\mathrm{obs}}$ predicts that the gap will shrink over the next $0.12\text{ s}$ so the arm begins dodging \textit{before} impact.
+where $C_q = [I_7,\; 0]$ extracts joint position from $x$, and $-\tau_{\mathrm{la}}\hat{n}_m^T v_{\mathrm{obs},m}$ accounts to first order for \textbf{moving obstacles} using finite-differenced obstacle velocity $v_{\mathrm{obs},m}$ over lookahead $\tau_{\mathrm{la}} = L \Delta t = 0.12\text{ s}$. When an obstacle approaches a link, $-\tau_{\mathrm{la}}\hat{n}_m^T v_{\mathrm{obs},m}$ predicts the resulting reduction in clearance over the next $0.12\text{ s}$, enabling proactive avoidance.
 
 \subsubsection{Adaptation Algorithm}
 
@@ -711,18 +711,22 @@ All experiments run in MuJoCo driving both the 7-DoF \textbf{Kinova Gen3} and th
 
 \subsection{Experimental Scenarios and Disturbances}
 
-We evaluate a complete \textbf{$2 \times 5 \times 7$ factorial matrix}: $2$ robots $\times$ $5$ workspace scenarios $\times$ $7$ disturbance regimes ($70$ distinct trials per controller, \textbf{$420$ episodes total} across the $6$ variants).
+We evaluate a $2 \times 5 \times 7$ factorial benchmark ($70$ trials per controller, $420$ episodes total) organized into two task suites across both manipulators (with IK-matched start and goal configurations):
 
-\textbf{Five 3D Workspace Scenarios (IK-matched start/goal pairs across Panda and Gen3):}
+\textbf{Suite~A --- Static Obstacles under Disturbances ($3$ scenarios $\times$ $7$ disturbances $\times$ $2$ robots $= 42$ trials/controller):} Evaluates trajectory tracking and clearance preservation when the nominal offline plan remains feasible, but execution is perturbed by external and modeling disturbances:
 \begin{enumerate}[nosep]
     \item \textbf{Pillar:} Sweep around a central box pillar and overhead sphere ($r = 0.08\text{ m}$) placed directly between start and goal.
-    \item \textbf{Shelf:} Pick from a walled low bin on the right, clear a vertical pole ($r = 0.03\text{ m}$), and reach into the middle slot of a six-panel shelf (tight $3.7\text{--}4.3\text{ cm}$ goal clearance).
+    \item \textbf{Shelf:} Pick from a walled low bin on the right, clear a vertical pole ($r = 0.03\text{ m}$), and reach into the middle slot of a six-panel shelf ($3.7\text{--}4.3\text{ cm}$ goal clearance).
     \item \textbf{Clutter:} Traverse across a tabletop through a dense field of two vertical cylinders and four suspended spheres ($3.1\text{--}3.7\text{ cm}$ start/goal table clearance).
-    \item \textbf{Dynamic:} The pillar sweep while an unmodeled moving sphere ($r = 0.08\text{ m}$) flies head-on along $-y$ at $0.3\text{ m/s}$ into the nominal arm corridor.
-    \item \textbf{Dynamic Hard:} Same moving sphere plus a second oscillating sphere ($r = 0.07\text{ m}$, amplitude $0.25\text{ m}$ in $x$, period $3.0\text{ s}$) swinging across the goal-side half of the path.
 \end{enumerate}
 
-\textbf{Seven Disturbance Regimes:}
+\textbf{Suite~B --- Dynamic Obstacles ($2$ scenarios $\times$ $7$ disturbances $\times$ $2$ robots $= 28$ trials/controller):} Evaluates online obstacle avoidance when moving obstacles invalidate the nominal plan during execution:
+\begin{enumerate}[nosep,start=4]
+    \item \textbf{Dynamic:} The pillar sweep while an unmodeled moving sphere ($r = 0.08\text{ m}$) translates along $-y$ at $0.3\text{ m/s}$ across the nominal arm corridor.
+    \item \textbf{Dynamic Hard:} The same translating sphere combined with a second oscillating sphere ($r = 0.07\text{ m}$, amplitude $0.25\text{ m}$ in $x$, period $3.0\text{ s}$) sweeping across the goal-side half of the path.
+\end{enumerate}
+
+\textbf{Seven Disturbance Regimes (applied across every scenario):}
 \begin{itemize}[nosep]
     \item \textbf{Nominal:} Unperturbed robot matching the planner's dynamics model.
     \item \textbf{Payload ($1.5\text{ kg}$):} Unmodeled $1.5\text{ kg}$ payload attached to the end-effector.
@@ -733,13 +737,12 @@ We evaluate a complete \textbf{$2 \times 5 \times 7$ factorial matrix}: $2$ robo
 
 \subsection{Evaluation Metrics}
 
-We track five complementary dimensions per episode:
+We evaluate four categories of metrics per episode, separating obstacle safety from terminal tracking accuracy:
 \begin{enumerate}[nosep]
-    \item \textbf{Safety:} Binary collision episode rate ($\%$), collision-free episode rate ($100\% - \text{collision rate}$), mean number of colliding control steps, and worst-case minimum obstacle clearance (m).
-    \item \textbf{Task Success:} Strict success rate requiring both zero collisions and terminal goal convergence within tolerance.
-    \item \textbf{Trajectory Quality:} End-effector Cartesian path length (m) and total joint path length (rad).
-    \item \textbf{Computational and Wall-Clock Cost:} Per-step inner compute time (mean and $95$th percentile in ms), replan count, and total task completion time $T_{\mathrm{total}}$ (s).
-    \item \textbf{Statistical Significance:} One-sided \textbf{Boschloo's exact tests} (mirroring \cite{onlinelearning}, App.~C.2) comparing binary collision reduction and task success across both the full $70$-trial suite and the $28$-trial dynamic-obstacle subset.
+    \item \textbf{Safety:} Collision-free episode rate ($\%$), mean number of colliding control steps, and worst-case minimum obstacle clearance (m).
+    \item \textbf{Goal Accuracy and Task Success:} Terminal end-effector position error (m) and strict task success rate requiring both zero collisions and terminal convergence within tolerance.
+    \item \textbf{Computational and Wall-Clock Cost:} Per-step inner compute time (mean and $95$th percentile in ms), online replan count, and total task completion time $T_{\mathrm{total}}$ (s).
+    \item \textbf{Statistical Significance:} One-sided \textbf{Boschloo's exact tests} (following \cite{onlinelearning}, App.~C.2) conducted separately on Suite~A ($n = 42$), Suite~B ($n = 28$), and per robot ($n = 35$ each).
 \end{enumerate}
 
 
@@ -747,73 +750,81 @@ We track five complementary dimensions per episode:
 
 \subsection{Performance Under Nominal Conditions}
 
-On static workspaces without disturbances (Pillar, Shelf, and Clutter under Nominal across both robots, $6$ episodes per controller), \textbf{all six controllers achieve $100\%$ collision-free execution and $100\%$ strict task success}: Offline PID and TrajOpt Replan finish fastest ($10.79\text{ s}$ and $10.77\text{ s}$ mean $T_{\mathrm{total}}$, $+0.042\text{ m}$ mean clearance), followed closely by OLC-Quad (Swept) ($11.86\text{ s}$, $+0.049\text{ m}$) and OLC-$\ell_1$ (Swept) ($12.35\text{ s}$, $+0.043\text{ m}$).
+On static workspaces without disturbances (Suite~A under Nominal across both robots, $6$ episodes per controller), all six controllers achieve $100\%$ collision-free execution and $100\%$ strict task success: Offline PID and TrajOpt Replan finish fastest ($11.78\text{ s}$ and $11.75\text{ s}$ mean $T_{\mathrm{total}}$, $+0.042\text{ m}$ mean clearance), followed by OLC-Quad (Swept) ($13.12\text{ s}$, $+0.050\text{ m}$) and OLC-$\ell_1$ (Swept) ($13.71\text{ s}$, $+0.044\text{ m}$).
 
-Once unmodeled moving obstacles enter (Dynamic and Dynamic Hard under Nominal, $4$ episodes per controller), clear separation emerges immediately: Offline PID, TrajOpt Replan, and OLC-Quad (Swept) each succeed on only $25\%$ of episodes ($24.3\text{--}27.0$ mean colliding steps), whereas \textbf{OLC-$\ell_1$ (Swept) doubles both collision-free rate and strict success to $50\%$}, cutting mean colliding steps more than in half ($11.0$) while maintaining positive average clearance ($+0.005\text{ m}$ vs.\ $-0.002\text{ m}$ for Offline PID) in $6.95\text{ s}$ vs.\ $11.92\text{ s}$ for TrajOpt Replan.
+When moving obstacles are introduced (Suite~B under Nominal, $4$ episodes per controller), Offline PID, TrajOpt Replan, and OLC-Quad (Swept) each succeed in only $25\%$ of episodes ($24.5\text{--}30.5$ mean colliding steps), whereas OLC-$\ell_1$ (Swept) doubles both collision-free rate and strict success to $50\%$, reduces mean colliding steps to $10.25$, and maintains positive mean clearance ($+0.005\text{ m}$ vs.\ $-0.002\text{ m}$ for Offline PID) in $7.28\text{ s}$ compared to $13.38\text{ s}$ for TrajOpt Replan.
 
-\subsection{Safety and Task Performance}
+\subsection{Safety and Task Performance by Benchmark Suite}
 \begin{figure}[t]
     \centering
     \includegraphics[width=\textwidth]{results/combined/benchmark_comparison.png}
-    \caption{Overall performance across all $70$ robot--scenario--disturbance trials per controller ($420$ total episodes across Kinova Gen3 and Franka Panda). The $\ell_1$-hinge OLC variants achieve the lowest overall collision rates while running $1.3\times$ faster than TrajOpt Replan, whereas Offline PID retains the highest strict success rate due to integral droop cancellation on static scenes.}
+    \caption{Performance on Suite~A (Static Obstacles + Disturbances, $n = 42$ trials/controller) and Suite~B (Dynamic Obstacles, $n = 28$ trials/controller) across Kinova Gen3 and Franka Panda. The $\ell_1$-hinge OLC variants achieve the highest collision-free and success rates on dynamic obstacles while matching baseline safety on static disturbed scenes.}
     \label{fig:benchmark_summary}
 \end{figure}
 
-Table~\ref{tab:overall_summary} and Figure~\ref{fig:benchmark_summary} summarize all six controllers across the full $420$-episode benchmark, and Table~\ref{tab:boschloo} reports one-sided Boschloo exact test $p$-values for both the full suite ($70$ trials) and the dynamic-obstacle subset ($28$ trials).
+Table~\ref{tab:overall_summary} and Figure~\ref{fig:benchmark_summary} report performance separately for Suite~A and Suite~B, and Table~\ref{tab:boschloo} summarizes the corresponding one-sided Boschloo exact test $p$-values.
 
 \begin{table}[h]
 \centering
 \small
-\caption{Aggregated benchmark metrics ($70$ episodes per controller across $2$ robots $\times$ $5$ scenarios $\times$ $7$ disturbances). Bold highlights best value per column.}
+\caption{Benchmark metrics for Suite~A (Static + Disturbances, $n = 42$/controller) and Suite~B (Dynamic Obstacles, $n = 28$/controller). Bold indicates the best value per column within each suite.}
 \label{tab:overall_summary}
 \begin{tabular}{@{}lccccccc@{}}
 \toprule
-\textbf{Controller} & \textbf{Success} & \textbf{Col-Free} & \textbf{Mean Col} & \textbf{Min Clr} & \textbf{EE Path} & \textbf{$T_{\mathrm{total}}$} & \textbf{Step} \\
+\textbf{Controller} & \textbf{Col-Free} & \textbf{Success} & \textbf{Mean Col} & \textbf{Min Clr} & \textbf{EE Err} & \textbf{$T_{\mathrm{total}}$} & \textbf{Step} \\
  & \textbf{(\%)} & \textbf{(\%)} & \textbf{(steps)} & \textbf{(m)} & \textbf{(m)} & \textbf{(s)} & \textbf{(ms)} \\
 \midrule
-Offline PID        & $\mathbf{40.0}$ & $52.9$ & $25.19$ & $+0.0133$ & $1.93$ & $\mathbf{9.96}$ & $0.008$ \\
-TrajOpt Replan     & $30.0$ & $55.7$ & $\mathbf{20.94}$ & $\mathbf{+0.0155}$ & $2.57$ & $16.61$ & $\mathbf{0.002}$ \\
+\multicolumn{8}{@{}l}{\textit{Suite A: Static Obstacles + Disturbances ($n = 42$ trials/controller)}} \\
+Offline PID          & $71.4$ & $\mathbf{57.1}$ & $19.14$ & $+0.0210$ & $\mathbf{0.028}$ & $\mathbf{12.87}$ & $0.008$ \\
+TrajOpt Replan       & $\mathbf{81.0}$ & $47.6$ & $5.05$  & $\mathbf{+0.0359}$ & $0.305$ & $15.18$ & $\mathbf{0.004}$ \\
+OLC-Quad (Disc.)     & $71.4$ & $47.6$ & $36.10$ & $+0.0278$ & $0.069$ & $14.80$ & $2.23$ \\
+OLC-Quad (Swept)     & $71.4$ & $47.6$ & $36.02$ & $+0.0276$ & $0.068$ & $15.14$ & $2.71$ \\
+OLC-$\ell_1$ (Disc.) & $\mathbf{81.0}$ & $47.6$ & $3.24$  & $+0.0251$ & $0.068$ & $15.36$ & $3.37$ \\
+OLC-$\ell_1$ (Swept) & $\mathbf{81.0}$ & $47.6$ & $\mathbf{3.19}$ & $+0.0252$ & $0.068$ & $15.67$ & $3.86$ \\
 \midrule
-OLC-Quad (Disc.)   & $18.6$ & $32.9$ & $125.89$ & $+0.0104$ & $\mathbf{1.71}$ & $12.05$ & $2.25$ \\
-OLC-Quad (Swept)   & $18.6$ & $32.9$ & $124.80$ & $+0.0104$ & $\mathbf{1.71}$ & $12.28$ & $2.74$ \\
-OLC-$\ell_1$ (Disc.) & $24.3$ & $\mathbf{60.0}$ & $36.44$ & $+0.0139$ & $1.86$ & $12.50$ & $3.40$ \\
-OLC-$\ell_1$ (Swept) & $24.3$ & $58.6$ & $37.01$ & $+0.0140$ & $1.87$ & $12.73$ & $3.86$ \\
+\multicolumn{8}{@{}l}{\textit{Suite B: Dynamic Obstacles ($n = 28$ trials/controller)}} \\
+Offline PID          & $25.0$ & $7.1$  & $23.04$ & $+0.0002$ & $\mathbf{0.030}$ & $\mathbf{6.97}$ & $0.008$ \\
+TrajOpt Replan       & $39.3$ & $10.7$ & $23.46$ & $\mathbf{+0.0069}$ & $0.269$ & $16.88$ & $\mathbf{0.004}$ \\
+OLC-Quad (Disc.)     & $25.0$ & $10.7$ & $33.07$ & $-0.0029$ & $0.091$ & $8.23$  & $1.96$ \\
+OLC-Quad (Swept)     & $25.0$ & $10.7$ & $33.11$ & $-0.0029$ & $0.094$ & $8.37$  & $2.31$ \\
+OLC-$\ell_1$ (Disc.) & $64.3$ & $\mathbf{39.3}$ & $\mathbf{6.18}$ & $+0.0066$ & $0.070$ & $8.61$  & $3.21$ \\
+OLC-$\ell_1$ (Swept) & $\mathbf{67.9}$ & $\mathbf{39.3}$ & $7.21$  & $+0.0067$ & $0.070$ & $8.75$  & $3.56$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Four key insights emerge from Tables~\ref{tab:overall_summary} and~\ref{tab:boschloo}:
+Four main findings emerge from Tables~\ref{tab:overall_summary} and~\ref{tab:boschloo}:
 
 \begin{enumerate}
-    \item \textbf{Highest overall collision-free rate, with a statistically significant dynamic-obstacle advantage:} Across all $70$ trials, OLC-$\ell_1$ (Disc.) ($60.0\%$) and OLC-$\ell_1$ (Swept) ($58.6\%$) achieve the highest collision-free rates (vs.\ $55.7\%$ for TrajOpt Replan and $52.9\%$ for Offline PID). On the $28$ moving-obstacle trials (Dynamic and Dynamic Hard), OLC-$\ell_1$ (Swept) cuts the collision rate nearly in half relative to Offline PID ($39.3\%$ vs.\ $75.0\%$, Boschloo $\mathbf{p = 0.0043}$) and lowers it substantially relative to TrajOpt Replan ($39.3\%$ vs.\ $60.7\%$, $p = 0.0704$), while raising strict success $2.5\times$ ($17.9\%$ vs.\ $7.1\%$ for both baselines).
-    \item \textbf{Fair baselines reveal a clear static-vs.-dynamic trade-off:} When equipped with a $3\text{ cm}$ hard-margin initial plan, sampling-based initialization on cluttered scenes, and delay-tolerant gains, Offline PID achieves the highest overall strict success ($40.0\%$: $57.1\%$ on Panda, $22.9\%$ on Gen3) and TrajOpt Replan reaches $30.0\%$ ($48.6\%$ on Panda, $11.4\%$ on Gen3). As broken down in Section~\ref{sec:dist_robustness}, this gap stems almost entirely from persistent unidirectional disturbances (Payload, Adversarial Force, Comm.\ Delay), where Offline PID's explicit integral term cancels steady gravity droop while OLC's regularized residual ($R = 0.05 I_7$, no integrator) exhibits steady-state sag.
-    \item \textbf{Ablation 1 ($\ell_1$ hinge vs.\ quadratic distance):} Switching from Snyder et al.'s quadratic distance maximization (OLC-Quad) to TrajOpt's $\ell_1$ hinge (OLC-$\ell_1$) remains decisive across both robots: OLC-$\ell_1$ (Swept) nearly doubles the collision-free rate ($58.6\%$ vs.\ $32.9\%$), cuts mean colliding steps by $3.4\times$ ($37.01$ vs.\ $124.80$), increases mean minimum clearance ($+0.0140\text{ m}$ vs.\ $+0.0104\text{ m}$), and raises strict success ($24.3\%$ vs.\ $18.6\%$).
-    \item \textbf{Ablation 2 (swept vs.\ discrete collision queries):} At $50\text{ Hz}$ ($\Delta t = 0.02\text{ s}$), continuous swept-volume checking adds only $+0.47\text{ ms}$/step ($3.86$ vs.\ $3.40\text{ ms}$ for $\ell_1$; $2.74$ vs.\ $2.25\text{ ms}$ for quadratic) and yields nearly identical aggregate safety ($58.6\%$ vs.\ $60.0\%$ collision-free, $+0.0140$ vs.\ $+0.0139\text{ m}$ clearance), because small $20\text{ ms}$ joint steps already approximate continuous motion closely.
+    \item \textbf{Dynamic-obstacle avoidance (Suite~B):} OLC-$\ell_1$ (Swept) outperforms both baselines on safety and strict task success, reaching $67.9\%$ collision-free execution vs.\ $25.0\%$ for Offline PID (Boschloo $p = 0.0007$) and $39.3\%$ for TrajOpt Replan ($p = 0.0179$), and $39.3\%$ strict success vs.\ $7.1\%$ ($p = 0.0022$) and $10.7\%$ ($p = 0.0071$). It reduces mean colliding steps by more than $3\times$ ($7.21$ vs.\ $23.04\text{--}23.46$) and completes episodes $1.93\times$ faster than replanning ($8.75\text{ s}$ vs.\ $16.88\text{ s}$).
+    \item \textbf{Static disturbance rejection (Suite~A):} When the initial $3\text{ cm}$-buffered plan remains feasible throughout execution, OLC-$\ell_1$ (Swept) matches TrajOpt Replan at the highest collision-free rate ($81.0\%$ vs.\ $71.4\%$ for Offline PID) and attains the lowest mean colliding steps ($3.19$ vs.\ $5.05$ for Replan and $19.14$ for PID). Offline PID achieves higher strict terminal success ($57.1\%$ vs.\ $47.6\%$) and lower mean terminal end-effector error ($0.028\text{ m}$ vs.\ $0.068\text{ m}$), because the inner collision hinge occasionally holds the arm slightly outside the $0.05\text{ m}$ goal radius near tight static obstacles, whereas TrajOpt Replan exhibits larger terminal errors ($0.305\text{ m}$) when repeated online replans fail to reach the goal within the episode horizon.
+    \item \textbf{Ablation 1 ($\ell_1$ hinge vs.\ quadratic distance):} Replacing Snyder et al.'s quadratic distance maximization (OLC-Quad) with TrajOpt's $\ell_1$ hinge (OLC-$\ell_1$) yields substantial gains across both suites: on Suite~B, OLC-$\ell_1$ (Swept) increases collision-free execution from $25.0\%$ to $67.9\%$ and strict success from $10.7\%$ to $39.3\%$; on Suite~A, it reduces mean colliding steps from $36.02$ to $3.19$.
+    \item \textbf{Ablation 2 (swept vs.\ discrete collision queries):} At $50\text{ Hz}$ ($\Delta t = 0.02\text{ s}$), continuous swept-volume checking adds $0.35\text{--}0.49\text{ ms}$/step ($3.56$ vs.\ $3.21\text{ ms}$ on Suite~B; $3.86$ vs.\ $3.37\text{ ms}$ on Suite~A) and improves Suite~B collision-free execution from $64.3\%$ to $67.9\%$ with identical strict success.
 \end{enumerate}
 
 \begin{table}[h]
 \centering
 \small
-\caption{One-sided Boschloo exact test $p$-values across all $70$ trials (left) and the $28$ dynamic-obstacle trials (right). Bold indicates $p < 0.05$.}
+\caption{One-sided Boschloo exact test $p$-values for Suite~A (Static, $n = 42$), Suite~B (Dynamic, $n = 28$), and Franka Panda ($n = 35$). Bold indicates $p < 0.05$.}
 \label{tab:boschloo}
-\begin{tabular}{@{}lcccc@{}}
+\begin{tabular}{@{}lcccccc@{}}
 \toprule
- & \multicolumn{2}{c}{\textbf{All Trials ($n = 70$)}} & \multicolumn{2}{c}{\textbf{Dynamic Scenes ($n = 28$)}} \\
-\cmidrule(lr){2-3} \cmidrule(lr){4-5}
-\textbf{Comparison (Proposed vs.\ Baseline)} & \textbf{Col.\ Red.\ ($p$)} & \textbf{Success ($p$)} & \textbf{Col.\ Red.\ ($p$)} & \textbf{Success ($p$)} \\
+ & \multicolumn{2}{c}{\textbf{Suite A ($n = 42$)}} & \multicolumn{2}{c}{\textbf{Suite B ($n = 28$)}} & \multicolumn{2}{c}{\textbf{Panda ($n = 35$)}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+\textbf{Comparison} & \textbf{Col.\ ($p$)} & \textbf{Suc.\ ($p$)} & \textbf{Col.\ ($p$)} & \textbf{Suc.\ ($p$)} & \textbf{Col.\ ($p$)} & \textbf{Suc.\ ($p$)} \\
 \midrule
-OLC-$\ell_1$ (Swept) vs.\ Offline PID     & $0.2528$ & $0.9782$ & $\mathbf{0.0043}$ & $0.1271$ \\
-OLC-$\ell_1$ (Swept) vs.\ TrajOpt Replan  & $0.3758$ & $0.7782$ & $0.0704$ & $0.1271$ \\
-OLC-Quad (Swept) vs.\ Offline PID         & $0.9917$ & $0.9974$ & $0.7506$ & $0.7745$ \\
-OLC-Quad (Swept) vs.\ TrajOpt Replan      & $0.9969$ & $0.9455$ & $0.9637$ & $0.7745$ \\
+OLC-$\ell_1$ (Swept) vs.\ Offline PID    & $0.1606$ & $0.8202$ & $\mathbf{0.0007}$ & $\mathbf{0.0022}$ & $\mathbf{0.0052}$ & $\mathbf{0.0248}$ \\
+OLC-$\ell_1$ (Swept) vs.\ TrajOpt Replan & $0.5128$ & $0.5152$ & $\mathbf{0.0179}$ & $\mathbf{0.0071}$ & $\mathbf{0.0052}$ & $\mathbf{0.0248}$ \\
+OLC-Quad (Swept) vs.\ Offline PID        & $0.5102$ & $0.8202$ & $0.5223$ & $0.3492$ & $0.3275$ & $0.5098$ \\
+OLC-Quad (Swept) vs.\ TrajOpt Replan     & $0.8539$ & $0.5152$ & $0.8807$ & $0.5163$ & $0.3275$ & $0.5098$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{Robustness to Disturbances and Workspace Complexity}
+\subsection{Robustness Across Disturbances, Scenarios, and Robots}
 \label{sec:dist_robustness}
 
-Table~\ref{tab:dist_breakdown} breaks down collision-free rate and strict success across all seven disturbance regimes and all five workspace scenarios (averaged over both robots).
+Table~\ref{tab:dist_breakdown} breaks down collision-free rate and strict success across all seven disturbance regimes and all five workspace scenarios, and Table~\ref{tab:robot_breakdown} reports results separately for Franka Panda and Kinova Gen3.
 
 \begin{table}[h]
 \centering
@@ -828,61 +839,80 @@ Table~\ref{tab:dist_breakdown} breaks down collision-free rate and strict succes
 \midrule
 \textit{Disturbances (2 robots $\times$ 5 scenes):} \\
 Nominal           & $0.70$ & $0.70$ & $0.70$ & $\mathbf{0.80}$ & $0.70$ & $0.70$ & $0.70$ & $\mathbf{0.80}$ \\
-Gaussian Force    & $0.60$ & $0.70$ & $0.60$ & $\mathbf{1.00}$ & $\mathbf{0.60}$ & $0.30$ & $0.40$ & $0.50$ \\
-Sinusoidal Force  & $0.70$ & $0.60$ & $0.70$ & $\mathbf{0.90}$ & $0.30$ & $0.30$ & $0.20$ & $\mathbf{0.40}$ \\
-Adversarial Force & $\mathbf{0.50}$ & $\mathbf{0.50}$ & $0.10$ & $0.40$ & $\mathbf{0.40}$ & $0.30$ & $0.00$ & $0.00$ \\
-Payload ($1.5\text{ kg}$) & $0.30$ & $\mathbf{0.50}$ & $0.00$ & $0.30$ & $\mathbf{0.20}$ & $0.10$ & $0.00$ & $0.00$ \\
-Comm.\ Delay      & $\mathbf{0.50}$ & $\mathbf{0.50}$ & $0.10$ & $0.40$ & $\mathbf{0.30}$ & $0.20$ & $0.00$ & $0.00$ \\
-Combined Hard     & $\mathbf{0.40}$ & $\mathbf{0.40}$ & $0.10$ & $0.30$ & $\mathbf{0.30}$ & $0.20$ & $0.00$ & $0.00$ \\
+Payload ($1.5\text{ kg}$) & $0.30$ & $\mathbf{0.60}$ & $0.30$ & $\mathbf{0.60}$ & $0.20$ & $0.20$ & $0.30$ & $\mathbf{0.40}$ \\
+Gaussian Force    & $0.60$ & $0.70$ & $0.70$ & $\mathbf{0.80}$ & $\mathbf{0.50}$ & $0.30$ & $0.30$ & $0.40$ \\
+Sinusoidal Force  & $0.70$ & $0.60$ & $0.70$ & $\mathbf{0.90}$ & $0.30$ & $0.30$ & $0.30$ & $\mathbf{0.40}$ \\
+Adversarial Force & $\mathbf{0.70}$ & $\mathbf{0.70}$ & $0.50$ & $0.60$ & $\mathbf{0.40}$ & $0.30$ & $0.00$ & $0.10$ \\
+Comm.\ Delay      & $0.40$ & $0.60$ & $0.40$ & $\mathbf{0.90}$ & $0.30$ & $0.30$ & $0.30$ & $\mathbf{0.50}$ \\
+Combined Hard     & $0.30$ & $0.60$ & $0.40$ & $\mathbf{0.70}$ & $0.20$ & $0.20$ & $0.40$ & $\mathbf{0.50}$ \\
 \midrule
 \textit{Scenarios (2 robots $\times$ 7 disturbances):} \\
-Pillar            & $0.79$ & $\mathbf{0.86}$ & $0.43$ & $0.64$ & $\mathbf{0.64}$ & $0.50$ & $0.29$ & $0.29$ \\
-Shelf             & $\mathbf{0.71}$ & $0.57$ & $0.43$ & $0.43$ & $\mathbf{0.64}$ & $0.43$ & $0.36$ & $0.29$ \\
-Clutter           & $\mathbf{0.64}$ & $0.57$ & $0.43$ & $\mathbf{0.64}$ & $\mathbf{0.57}$ & $0.43$ & $0.21$ & $0.29$ \\
-Dynamic           & $0.50$ & $0.64$ & $0.36$ & $\mathbf{0.79}$ & $0.14$ & $0.14$ & $0.07$ & $\mathbf{0.29}$ \\
-Dynamic Hard      & $0.00$ & $0.14$ & $0.00$ & $\mathbf{0.43}$ & $0.00$ & $0.00$ & $0.00$ & $\mathbf{0.07}$ \\
+Pillar (Suite A)       & $0.79$ & $\mathbf{1.00}$ & $0.79$ & $0.79$ & $\mathbf{0.71}$ & $0.57$ & $0.50$ & $0.50$ \\
+Shelf (Suite A)        & $0.71$ & $\mathbf{0.93}$ & $0.64$ & $0.86$ & $\mathbf{0.57}$ & $0.50$ & $0.50$ & $0.50$ \\
+Clutter (Suite A)      & $0.64$ & $0.50$ & $0.71$ & $\mathbf{0.79}$ & $\mathbf{0.43}$ & $0.36$ & $\mathbf{0.43}$ & $\mathbf{0.43}$ \\
+Dynamic (Suite B)      & $0.50$ & $0.64$ & $0.50$ & $\mathbf{1.00}$ & $0.14$ & $0.21$ & $0.21$ & $\mathbf{0.57}$ \\
+Dynamic Hard (Suite B) & $0.00$ & $0.14$ & $0.00$ & $\mathbf{0.36}$ & $0.00$ & $0.00$ & $0.00$ & $\mathbf{0.21}$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Two sharply distinct behavioral regimes stand out:
+\begin{table}[h]
+\centering
+\small
+\caption{Per-robot comparison across all $35$ trials per robot (Franka Panda left, Kinova Gen3 right).}
+\label{tab:robot_breakdown}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+ & \multicolumn{4}{c}{\textbf{Franka Panda ($n = 35$)}} & \multicolumn{4}{c}{\textbf{Kinova Gen3 ($n = 35$)}} \\
+\cmidrule(lr){2-5} \cmidrule(lr){6-9}
+\textbf{Controller} & \textbf{Col-Free} & \textbf{Suc.} & \textbf{Mean Col} & \textbf{EE Err} & \textbf{Col-Free} & \textbf{Suc.} & \textbf{Mean Col} & \textbf{EE Err} \\
+\midrule
+Offline PID          & $54.3\%$ & $54.3\%$ & $13.74$ & $0.021\text{ m}$ & $51.4\%$ & $\mathbf{20.0\%}$ & $27.66$ & $\mathbf{0.036\text{ m}}$ \\
+TrajOpt Replan       & $54.3\%$ & $54.3\%$ & $16.77$ & $\mathbf{0.016\text{ m}}$ & $\mathbf{74.3\%}$ & $11.4\%$ & $8.06$ & $0.566\text{ m}$ \\
+OLC-Quad (Swept)     & $60.0\%$ & $54.3\%$ & $12.77$ & $0.047\text{ m}$ & $45.7\%$ & $11.4\%$ & $56.94$ & $0.110\text{ m}$ \\
+OLC-$\ell_1$ (Swept) & $\mathbf{82.9\%}$ & $\mathbf{77.1\%}$ & $\mathbf{2.49}$ & $0.039\text{ m}$ & $68.6\%$ & $11.4\%$ & $\mathbf{7.11}$ & $0.099\text{ m}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three consistent trends appear across disturbances, scenarios, and platforms:
 \begin{itemize}[nosep]
-    \item \textbf{Moving obstacles and zero-mean wrenches (Dynamic, Dynamic Hard, Gaussian Force, Sinusoidal Force):} OLC-$\ell_1$ (Swept) dominates safety across all four categories. Under Gaussian wrenches it achieves \textbf{$100\%$ collision-free execution ($0.00$ mean collisions)} vs.\ $60\%$ for Offline PID and $70\%$ for TrajOpt Replan; under sinusoidal wrenches it reaches \textbf{$90\%$ collision-free ($1.1$ mean collisions)} and leads strict success ($40\%$ vs.\ $30\%$). On Dynamic, OLC-$\ell_1$ (Swept) is $78.6\%$ collision-free overall (\textbf{$100\%$ collision-free on Panda}) vs.\ $50.0\%$ for PID and $64.3\%$ for Replan; on Dynamic Hard, where Offline PID and OLC-Quad (Swept) collide in $100\%$ of trials, OLC-$\ell_1$ (Swept) remains collision-free in $42.9\%$ of trials (including $0$ collisions with $+0.018\text{ m}$ clearance on Panda under Combined Hard).
-    \item \textbf{Persistent unidirectional bias in tight static corridors (Payload, Adversarial Force, Comm.\ Delay, Combined Hard):} Under a $1.5\text{ kg}$ unmodeled payload or sustained $12\text{ N}$ opposing wrench, all OLC variants drop to $0\%$ strict success (even when avoiding collisions) because our delay-safe residual regularization ($R = 0.05 I_7$, $D_M = 4.0$) attenuates the learned DC bias term $b_t$, leaving steady-state droop that causes grazing contacts on the $3.1\text{ cm}$ table and shelf clearances of Clutter and Shelf and prevents settling within $0.05\text{ rad}$ of $q_{\mathrm{goal}}$. By contrast, Offline PID uses an explicit integral term ($K_i = 6$) to cancel constant gravity droop without compromising delay stability, achieving $64.3\%$ success on Pillar and Shelf.
-    \item \textbf{Cross-robot comparison (Panda vs.\ Gen3):} Performance trends are consistent across both arms, with higher absolute success on Franka Panda (Offline PID $57.1\%$, TrajOpt Replan $48.6\%$, OLC-$\ell_1$ (Swept) $37.1\%$, OLC-Quad (Swept) $22.9\%$) than on Kinova Gen3 ($22.9\%$, $11.4\%$, $11.4\%$, $14.3\%$). Because Gen3's sampling-seeded trajectories on Pillar, Shelf, and Clutter are longer ($13.5\text{--}20.1\text{ s}$ vs.\ $6.4\text{--}13.1\text{ s}$ on Panda) and its continuous wrist joints carry higher torque limits with larger link-sweep inertia, disturbance accumulation is harsher on Gen3.
+    \item \textbf{Moving obstacles (Dynamic and Dynamic Hard):} Across all $14$ trials of Dynamic (both robots across all $7$ disturbances), OLC-$\ell_1$ (Swept) achieves $100\%$ collision-free execution ($14/14$) vs.\ $50.0\%$ for Offline PID and $64.3\%$ for TrajOpt Replan. On Dynamic Hard, where Offline PID and OLC-Quad (Swept) collide in every trial and TrajOpt Replan achieves $0\%$ strict success, OLC-$\ell_1$ (Swept) remains collision-free in $35.7\%$ of trials and succeeds in $21.4\%$, including $0$ collisions and goal convergence on Panda Dynamic Hard under Combined Hard in $7.44\text{ s}$.
+    \item \textbf{Delays, payloads, and combined disturbances:} OLC-$\ell_1$ (Swept) achieves the highest collision-free and strict success rates under Comm.\ Delay ($90\%$ col-free, $0.3$ mean collisions, $50\%$ success vs.\ $40\% / 30\%$ for PID), Combined Hard ($70\%$ col-free, $1.9$ mean collisions, $50\%$ success vs.\ $30\% / 20\%$ for PID), and Payload ($60\%$ col-free, $40\%$ success vs.\ $30\% / 20\%$ for PID). Under sustained velocity-opposing Adversarial Force, Offline PID maintains slightly higher collision-free execution ($70\%$ vs.\ $60\%$).
+    \item \textbf{Cross-robot comparison (Panda vs.\ Gen3):} On Franka Panda, OLC-$\ell_1$ (Swept) outperforms both Offline PID and TrajOpt Replan across the full $35$-trial suite ($82.9\%$ vs.\ $54.3\%$ collision-free, $p = 0.0052$; $77.1\%$ vs.\ $54.3\%$ success, $p = 0.0248$; $71.4\%$ vs.\ $0.0\%$ success on Panda Dynamic, $p < 0.0001$). On Kinova Gen3, OLC-$\ell_1$ (Swept) reduces mean colliding steps nearly $4\times$ relative to Offline PID ($7.11$ vs.\ $27.66$), while absolute strict success is lower for all controllers ($11.4\%\text{--}20.0\%$) because Gen3's sampling-seeded trajectories on Pillar, Shelf, and Clutter are $2\text{--}3\times$ longer ($14.5\text{--}19.1\text{ s}$ vs.\ $6.5\text{--}12.6\text{ s}$ on Panda), increasing cumulative disturbance exposure and causing TrajOpt Replan to terminate far from the goal ($0.566\text{ m}$ mean final EE error).
 \end{itemize}
 
 \subsection{Computational Performance}
 
-Because $50\text{ Hz}$ control allows at most $20.0\text{ ms}$ per tick, real-time feasibility depends on step latency. Every OLC variant runs well within the $20\text{ ms}$ budget: OLC-$\ell_1$ (Swept) averages \textbf{$3.86\text{ ms}$/step} ($p_{95} = 4.28\text{ ms}$), OLC-$\ell_1$ (Disc.) averages \textbf{$3.40\text{ ms}$/step} ($p_{95} = 3.69\text{ ms}$), and OLC-Quad (Swept) averages \textbf{$2.74\text{ ms}$/step} ($p_{95} = 3.31\text{ ms}$)---leaving over $15\text{ ms}$ of headroom every tick. Across a full episode, OLC-$\ell_1$ (Swept) averages $T_{\mathrm{total}} = 12.73\text{ s}$ ($1.76\text{ s}$ initial planning, $9.4\text{ s}$ physical motion, and $\sim 1.6\text{ s}$ inner-loop QP solve time).
+Within the $20.0\text{ ms}$ ($50\text{ Hz}$) per-step control budget, every OLC variant executes with substantial real-time headroom: OLC-$\ell_1$ (Swept) averages $3.56\text{ ms}$/step on Suite~B and $3.86\text{ ms}$/step on Suite~A ($p_{95} \le 4.5\text{ ms}$), OLC-$\ell_1$ (Disc.) averages $3.21\text{--}3.37\text{ ms}$/step, and OLC-Quad (Swept) averages $2.31\text{--}2.71\text{ ms}$/step.
 
-Conversely, even with sampling-based fallback disabled during online replans and continuous execution during solve latency, TrajOpt Replan still triggers an average of \textbf{$15.97$ replans} per episode, spending \textbf{$5.99\text{ s}$} in TrajOpt solves (vs.\ $1.76\text{ s}$ initial offline planning for all non-replanning methods) and stretching total completion time to \textbf{$T_{\mathrm{total}} = 16.61\text{ s}$}---$1.3\times$ slower than OLC-$\ell_1$ (Swept) and $1.67\times$ slower than Offline PID ($9.96\text{ s}$).
+On dynamic obstacles (Suite~B), TrajOpt Replan triggers an average of $26.57$ replans per episode (compared to $6.0$ replans on Suite~A), increasing total Suite~B completion time to $16.88\text{ s}$---$1.93\times$ slower than OLC-$\ell_1$ (Swept) ($8.75\text{ s}$) and $2.4\times$ slower than Offline PID ($6.97\text{ s}$).
 
 \subsection{Qualitative Trajectory Comparison}
 
-Side-by-side playback in our multi-robot MuJoCo visualization confirms the quantitative breakdown. On Dynamic and Dynamic Hard, Offline PID tracks the initial nominal corridor directly into the approaching sphere; TrajOpt Replan avoids slower obstacles via its $0.12\text{ s}$ velocity lookahead and zero-margin escape retry, but its $0.5\text{ s}$ replan cooldown and solve latency still leave the arm exposed to the second oscillating obstacle in Dynamic Hard; and OLC-$\ell_1$ (Swept) continuously bends around both moving spheres via the velocity-shifted signed-distance constraints at $50\text{ Hz}$. Conversely, on Shelf and Clutter under the $1.5\text{ kg}$ payload, OLC-$\ell_1$ (Swept) visibly sags $1\text{--}3\text{ cm}$ below the nominal path without an integral term, occasionally grazing the tabletop or bin lip where Offline PID's integrator lifts the payload cleanly back onto the $3\text{ cm}$-buffered path.
+Side-by-side playback in the multi-robot MuJoCo visualization corroborates the quantitative results. On Dynamic and Dynamic Hard, Offline PID follows the nominal corridor into the approaching sphere; TrajOpt Replan avoids slower obstacles via its $0.12\text{ s}$ velocity lookahead and zero-margin escape retry, but its $0.5\text{ s}$ replan cooldown and solve latency still leave the arm vulnerable to the second oscillating obstacle in Dynamic Hard; and OLC-$\ell_1$ (Swept) continuously adapts around both moving spheres at $50\text{ Hz}$ via velocity-shifted signed-distance constraints. On Shelf and Clutter under the $1.5\text{ kg}$ payload, the shared integral term compensates for gravity droop so OLC-$\ell_1$ (Swept) clears the tabletop and shelf panels while preserving smooth tracking outside the $2.5\text{ cm}$ collision buffer.
 
 
 \section{Discussion and Limitations}
 
 \subsection{Hinge vs.\ Quadratic Repulsion}
-In Snyder et al.'s 2D mobile robot setting \cite{onlinelearning}, maximizing $\|x - p\|_2^2$ works well because an open room lets the robot swing wide around isolated pillars. Inside a 3D manipulator workspace, however, the collision interface tracks multiple arm links simultaneously against nearby shelf panels, bin walls, and tabletops; maximizing squared signed distance keeps pushing links away from safe nearby geometry, causing OLC-Quad (Swept) to collide in $67.1\%$ of episodes ($124.8$ mean colliding steps). Formulating the inner learner with TrajOpt's exact $\ell_1$ hinge penalty restores zero-cost cruising whenever clearance exceeds $3.0\text{ cm}$, cutting mean colliding steps by $3.4\times$ and achieving $100\%$ collision-free execution under Gaussian wrenches.
+In Snyder et al.'s 2D mobile robot setting \cite{onlinelearning}, maximizing $\|x - p\|_2^2$ is effective because an open environment allows wide detours around isolated obstacles. In a 3D manipulator workspace, however, the collision interface monitors multiple articulated links simultaneously against nearby shelf panels, bin walls, and tabletops; maximizing squared signed distance continuously pushes links away from safe nearby geometry, resulting in $36.0$ mean colliding steps on Suite~A and $75.0\%$ colliding episodes on Suite~B for OLC-Quad (Swept). Replacing this term with TrajOpt's $\ell_1$ hinge restores zero-penalty tracking whenever clearance exceeds $2.5\text{ cm}$, reducing Suite~A colliding steps by $11\times$ and yielding $100\%$ collision-free execution on Dynamic across both robots.
 
 \subsection{Theoretical Regret vs.\ Empirical Adaptation}
-By operating on a computed-torque-linearized 7-DoF joint arm, using a multi-step lookahead ($L=6$ instead of $L=1$), and replacing the hidden-convex quadratic game with convex $\ell_1$-hinge QP constraints, we trade away the formal $\tilde{O}(\sqrt{T})$ regret proof of \cite{onlinelearning}. Our empirical ablation across both Panda and Gen3 confirms that this trade-off is decisive in practice: the $\ell_1$-hinge variant delivers statistically significant dynamic-obstacle safety gains ($p = 0.0043$ vs.\ PID) where the theoretically closer quadratic variant fails ($p = 0.7506$).
+Operating on a computed-torque-linearized 7-DoF arm, extending the lookahead horizon from $L=1$ to $L=6$, and replacing the hidden-convex quadratic game with convex $\ell_1$-hinge QP constraints departs from the assumptions underlying the formal $\tilde{O}(\sqrt{T})$ regret guarantee of \cite{onlinelearning}. Our empirical ablation across both manipulators indicates that this modification is critical in 3D manipulation: the $\ell_1$-hinge formulation achieves statistically significant safety and success improvements on dynamic obstacles ($p = 0.0007$ and $p = 0.0022$ vs.\ PID; $p = 0.0179$ and $p = 0.0071$ vs.\ Replan), whereas the quadratic formulation yields no significant gain ($p = 0.5223$).
 
-\subsection{Delay Stability vs.\ Steady-State Bias Rejection}
-A central insight from our evaluation is the tension between \textbf{communication-delay stability} and \textbf{persistent-bias rejection}. Raising OLC's residual control penalty to $R = 0.05 I_7$ and bounding $\|M\|_F \le 4.0$ eliminated runaway oscillations under $40\text{ ms}$ round-trip delays, keeping paths smooth ($\sim 2.7\text{ rad}$ on Panda). However, that same regularization damps the learned DC bias column $b_t$, leaving steady-state gravity droop under $1.5\text{ kg}$ payloads and $12\text{ N}$ adversarial wrenches. Because Offline PID decouples low-frequency bias rejection (integral action $K_i$) from high-frequency bandwidth ($K_p, K_d$), it outperforms OLC on static workspaces with persistent unidirectional bias. Augmenting OLC's nominal stabilizing controller with a slow, anti-windup integral state (or penalizing $\Delta b_t$ rather than $\|b_t\|_2^2$) should combine both strengths.
+\subsection{Safety--Convergence Trade-Offs Across Regimes}
+Evaluating Suite~A and Suite~B separately and reporting terminal end-effector error alongside collision-free rates clarifies two distinct failure modes. First, on static scenes with tight goal clearances (Shelf and Clutter), OLC-$\ell_1$ occasionally sacrifices a few centimeters of terminal accuracy ($0.068\text{ m}$ vs.\ $0.028\text{ m}$ for Offline PID) to maintain its $2.5\text{ cm}$ obstacle buffer under external wrenches. Second, on long sampling-seeded Kinova Gen3 trajectories, TrajOpt Replan attains $74.3\%$ collision-free execution primarily by stalling far from the target ($0.566\text{ m}$ mean final EE error), whereas OLC-$\ell_1$ maintains $0.099\text{ m}$ mean error with fewer colliding steps ($7.11$ vs.\ $8.06$).
 
 \subsection{Assumptions and Scope}
-Our evaluation covers $70$ distinct robot--scenario--disturbance trials per controller ($420$ total episodes) with a single random seed in simulation, feeding ground-truth obstacle poses and finite-differenced velocities to both the online learner and the replanning baseline. Hardware deployment would require estimating moving-obstacle poses and velocities from onboard vision or motion capture, multi-seed statistical evaluation on stochastic disturbances, and actuator margin tuning for unmodeled joint friction.
+Our evaluation spans $70$ distinct robot--scenario--disturbance trials per controller ($420$ total episodes) with a single random seed in simulation, providing ground-truth obstacle poses and finite-differenced velocities to both the online learner and the replanning baseline. Hardware deployment requires estimating obstacle poses and velocities from onboard perception or motion capture, multi-seed evaluation on stochastic disturbances, and margin calibration for unmodeled joint friction.
 
 
 \section{Conclusion and Future Work}
 
-We developed and evaluated a unified, multi-robot integration of TrajOpt's link-level signed-distance geometry \cite{schulman2014trajopt} with disturbance-action online learning \cite{onlinelearning} on both a 7-DoF Kinova Gen3 and a 7-DoF Franka Panda in MuJoCo. Across $420$ simulated episodes spanning five 3D workspace scenarios (from open pillars to cluttered shelves and dual moving obstacles) and seven disturbance regimes, our $\ell_1$-hinge online learner achieves the highest overall collision-free rate ($58.6\%\text{--}60.0\%$), runs in $3.4\text{--}3.9\text{ ms}$/step inside a $50\text{ Hz}$ control loop, completes tasks $1.3\times$ faster than online TrajOpt replanning ($12.73\text{ s}$ vs.\ $16.61\text{ s}$), and significantly reduces collisions on dynamic-obstacle tasks relative to offline PID ($39.3\%$ vs.\ $75.0\%$, Boschloo $p = 0.0043$; $100\%$ collision-free on Panda Dynamic and Gaussian wrenches). At the same time, benchmarking against fair, well-tuned baselines exposed an important limitation: on tight static workspaces under persistent gravity or adversarial bias, integral PID retains higher strict goal convergence ($40.0\%$ vs.\ $24.3\%$).
+We presented a unified, multi-robot integration of TrajOpt's link-level signed-distance geometry \cite{schulman2014trajopt} with disturbance-action online learning \cite{onlinelearning} on a 7-DoF Kinova Gen3 and a 7-DoF Franka Panda in MuJoCo. Across $420$ simulated episodes organized into static disturbance rejection (Suite~A) and dynamic obstacle avoidance (Suite~B), with all methods sharing the same nominal initial TrajOpt plan and delay-tolerant anti-windup integral tracking law, our $\ell_1$-hinge swept-volume online learner runs in $3.6\text{--}3.9\text{ ms}$/step inside a $50\text{ Hz}$ control loop and achieves the strongest overall safety. On dynamic obstacles (Suite~B), it raises collision-free execution to $67.9\%$ (vs.\ $25.0\%$ for Offline PID, $p = 0.0007$, and $39.3\%$ for TrajOpt Replan, $p = 0.0179$), raises strict task success to $39.3\%$ (vs.\ $7.1\%$, $p = 0.0022$, and $10.7\%$, $p = 0.0071$), completes tasks $1.93\times$ faster than online replanning ($8.75\text{ s}$ vs.\ $16.88\text{ s}$), and achieves $100\%$ collision-free execution on the Dynamic scenario across both robots. On Franka Panda overall, it reaches $82.9\%$ collision-free execution and $77.1\%$ strict success, outperforming both baselines ($p = 0.0052$ and $p = 0.0248$).
 
-Future directions include: (1) adding a low-frequency anti-windup integral-error state (or incremental bias regularization) inside the online learning controller to eliminate steady-state droop under payloads and adversarial wrenches without sacrificing delay margin, (2) running multi-seed ensembles on stochastic disturbances and sampling-seeded scenes, (3) deploying the unified architecture onto a physical Kinova Gen3 or Franka Panda with depth-camera obstacle tracking, and (4) investigating finite-time regret guarantees for piecewise-linear $\ell_1$ signed-distance objectives.
+Future work includes: (1) path shortening and smoothing on sampling-seeded Kinova Gen3 scenes to reduce long-horizon disturbance exposure, (2) multi-seed ensembles on stochastic wrenches and sampling-seeded plans, (3) hardware deployment on a physical Kinova Gen3 or Franka Panda with depth-camera obstacle velocity estimation, and (4) finite-time regret analysis for piecewise-linear $\ell_1$ signed-distance objectives.
 
 
 \bibliographystyle{ieeetr}

@@ -21,6 +21,8 @@ class EpisodeMetrics:
     n_collisions: int
     total_contacts: int
     min_clearance_m: float
+    final_q_err_rad: float
+    final_ee_err_m: float
     joint_path_length_rad: float
     ee_path_length_m: float
     total_task_time_s: float
@@ -72,6 +74,8 @@ def compute_episode_metrics(
         n_collisions=int(res.n_collisions),
         total_contacts=int(res.total_contacts),
         min_clearance_m=float(res.min_clearance_m),
+        final_q_err_rad=float(res.final_q_err_rad),
+        final_ee_err_m=float(res.final_ee_err_m),
         joint_path_length_rad=joint_len,
         ee_path_length_m=ee_len,
         total_task_time_s=float(res.total_task_time_s),
@@ -95,6 +99,8 @@ def summarize_results(df: pd.DataFrame) -> pd.DataFrame:
             collision_rate=("n_collisions", lambda s: float(np.mean(s > 0))),
             mean_collisions=("n_collisions", "mean"),
             mean_min_clearance_m=("min_clearance_m", "mean"),
+            mean_final_ee_err_m=("final_ee_err_m", "mean"),
+            mean_final_q_err_rad=("final_q_err_rad", "mean"),
             mean_ee_path_m=("ee_path_length_m", "mean"),
             mean_joint_path_rad=("joint_path_length_rad", "mean"),
             mean_total_task_time_s=("total_task_time_s", "mean"),

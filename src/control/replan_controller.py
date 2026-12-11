@@ -1,13 +1,10 @@
-"""Baseline 2: Online TrajOpt replanning controller (fixed timing, fallbacks, lookahead).
+"""Baseline 2: Online TrajOpt replanning controller with wall-clock latency modeling.
 
-Fixes compared to the original `ilya/` replanner:
-  1. No double-counting of replanning wall-clock time (`control_compute_time_s` measures
-     only the fast inner-loop PD step; `total_task_time_s = sim_time + initial_plan_time + compute_s`).
-  2. Continues tracking the previous plan during replanning latency (`hold_during_replan=False`
-     by default) instead of freezing in place in front of moving obstacles.
-  3. Uses `TrajOptPlanner`'s escape-margin and OMPL `FreespacePipeline` fallbacks.
-  4. Optional first-order obstacle velocity `lookahead_s` for fair dynamic-obstacle comparison.
-  5. Delay-tolerant PD gains and sensible trigger thresholds to avoid replan-thrashing.
+Monitors tracking error, obstacle displacement, and minimum clearance online, warm-starting
+TrajOpt from the remaining nominal waypoints when triggered. During each online solve, the
+arm continues tracking the active plan for the corresponding number of latency steps, and
+moving obstacle positions are extrapolated forward by `lookahead_s` using finite-differenced
+velocities.
 """
 from __future__ import annotations
 
@@ -33,6 +30,8 @@ class TrajOptReplanController:
         lookahead_s: float = 0.12,
         kp: float = 36.0,
         kd: float = 11.0,
+        ki: float = 4.0,
+        ki_clip: float = 0.8,
         max_accel_scale: float = 2.0,
         hold_during_replan: bool = False,
     ) -> None:
@@ -44,6 +43,8 @@ class TrajOptReplanController:
         self.lookahead_s = float(lookahead_s)
         self.kp = float(kp)
         self.kd = float(kd)
+        self.ki = float(ki)
+        self.ki_clip = float(ki_clip)
         self.max_accel_scale = float(max_accel_scale)
         self.hold_during_replan = bool(hold_during_replan)
 
@@ -96,6 +97,7 @@ class TrajOptReplanController:
         last_replan_obs = {k: (v[0].copy(), v[1].copy()) for k, v in state.obstacle_poses.items()}
         prev_obs_pos = {k: v[0].copy() for k, v in state.obstacle_poses.items()}
         u_scale = env.joint_accel_scale(max_scale=self.max_accel_scale)
+        int_err = np.zeros(env.cfg.n_dof, dtype=float)
         ee_goal = env.ee_pos_for_q(q_goal)
         plan_idx = 0
         steps_since_replan = self.min_replan_interval_steps
@@ -177,16 +179,19 @@ class TrajOptReplanController:
                 q_hold = state.q.copy()
                 for _ in range(min(latency_steps, max_total_steps - len(q_hist))):
                     if self.hold_during_replan:
-                        ddq_wait = -u_scale * (
-                            self.kp * env.cfg.wrap_joint_error(state.q - q_hold) + self.kd * state.dq
-                        )
+                        e_w = env.cfg.wrap_joint_error(state.q - q_hold)
+                        int_err = np.clip(int_err + e_w * env.control_dt, -self.ki_clip, self.ki_clip)
+                        ddq_wait = -u_scale * (self.kp * e_w + self.kd * state.dq + self.ki * int_err)
                     else:
                         idx_w = min(plan_idx, T - 1)
+                        e_w = env.cfg.wrap_joint_error(state.q - plan.qs[idx_w])
+                        int_err = np.clip(int_err + e_w * env.control_dt, -self.ki_clip, self.ki_clip)
                         ddq_wait = (
                             plan.ddqs[idx_w]
                             - u_scale * (
-                                self.kp * env.cfg.wrap_joint_error(state.q - plan.qs[idx_w])
+                                self.kp * e_w
                                 + self.kd * (state.dq - plan.dqs[idx_w])
+                                + self.ki * int_err
                             )
                         )
                         plan_idx += 1
@@ -213,7 +218,8 @@ class TrajOptReplanController:
                     n_replan_failures += 1
 
             t0 = time.perf_counter()
-            ddq_cmd = ddq_ref - u_scale * (self.kp * e_q + self.kd * e_dq)
+            int_err = np.clip(int_err + e_q * env.control_dt, -self.ki_clip, self.ki_clip)
+            ddq_cmd = ddq_ref - u_scale * (self.kp * e_q + self.kd * e_dq + self.ki * int_err)
             step_times_ms.append((time.perf_counter() - t0) * 1000.0)
 
             state = env.step_accel(ddq_cmd)
@@ -244,9 +250,11 @@ class TrajOptReplanController:
             state.q_true, state.dq_true, q_goal, env, goal_tol, vel_tol,
             ee_pos=state.ee_pos, ee_goal=ee_goal,
         )
+        final_q_err = float(np.linalg.norm(env.cfg.wrap_joint_error(state.q_true - q_goal)))
+        final_ee_err = float(np.linalg.norm(state.ee_pos - ee_goal))
         compute_s = sum(step_times_ms) / 1000.0
-        # state.sim_time already includes latency_steps spent executing during online replans;
-        # add initial offline planning time + inner-loop PD compute time (no double-counting).
+        # state.sim_time includes latency_steps executed during online replans;
+        # add initial offline planning time and inner-loop PID compute time.
         total_task_time_s = state.sim_time + initial_plan_time + compute_s
         return ControllerResult(
             controller_name="trajopt_replan",
@@ -262,6 +270,8 @@ class TrajOptReplanController:
             total_contacts=total_contacts,
             min_clearance_m=min_clear,
             reached_goal=reached and n_collisions == 0,
+            final_q_err_rad=final_q_err,
+            final_ee_err_m=final_ee_err,
             n_replans=n_replans,
             n_replan_failures=n_replan_failures,
         )

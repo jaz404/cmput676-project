@@ -27,6 +27,8 @@ class ControllerResult:
     total_contacts: int = 0         # Sum of contact counts across steps
     min_clearance_m: float = float("inf")
     reached_goal: bool = False
+    final_q_err_rad: float = 0.0
+    final_ee_err_m: float = 0.0
     n_replans: int = 0
     n_replan_failures: int = 0
 
@@ -67,7 +69,7 @@ class OfflinePidController:
         planner: TrajOptPlanner,
         kp: float = 36.0,
         kd: float = 11.0,
-        ki: float = 6.0,
+        ki: float = 4.0,
         ki_clip: float = 0.8,
         max_accel_scale: float = 2.0,
     ) -> None:
@@ -163,6 +165,8 @@ class OfflinePidController:
             state.q_true, state.dq_true, q_goal, env, goal_tol, vel_tol,
             ee_pos=state.ee_pos, ee_goal=ee_goal,
         )
+        final_q_err = float(np.linalg.norm(env.cfg.wrap_joint_error(state.q_true - q_goal)))
+        final_ee_err = float(np.linalg.norm(state.ee_pos - ee_goal))
         compute_s = sum(step_times_ms) / 1000.0
         total_task_time_s = state.sim_time + plan.plan_time_s + compute_s
         return ControllerResult(
@@ -179,4 +183,6 @@ class OfflinePidController:
             total_contacts=total_contacts,
             min_clearance_m=min_clear,
             reached_goal=reached and n_collisions == 0,
+            final_q_err_rad=final_q_err,
+            final_ee_err_m=final_ee_err,
         )

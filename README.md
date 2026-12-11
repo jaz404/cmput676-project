@@ -83,7 +83,7 @@ To add motion to an obstacle, give its tuple a fifth element, e.g.
 
 ### Online Learning Control (OLC) & Disturbance Benchmark
 
-The merged codebase adds a torque-controlled / 1 kHz computed-torque MuJoCo environment
+This repository includes a torque-controlled / 500 Hz computed-torque MuJoCo environment
 (`src/env.py`) with physical disturbance injection (`src/disturbances.py`: unmodeled payload mass,
 sinusoidal/Gaussian/adversarial external wrenches, communication delays, and moving obstacles),
 a Tesseract discrete/swept-volume `CollisionBridge` (`src/planning/collision_bridge.py`), and

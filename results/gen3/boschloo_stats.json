@@ -1,24 +1,24 @@
 {
   "olc_l1_swept_vs_pid": {
     "collision_reduction": {
-      "proposed_rate": 0.45714285714285713,
-      "baseline_rate": 0.5142857142857142,
-      "statistic": 0.40561326841580936,
-      "pvalue": 0.33963483728920474
+      "proposed_rate": 0.3142857142857143,
+      "baseline_rate": 0.4857142857142857,
+      "statistic": 0.11113163402161226,
+      "pvalue": 0.07875232855193684
     },
     "success_improvement": {
       "proposed_rate": 0.11428571428571428,
-      "baseline_rate": 0.22857142857142856,
-      "statistic": 0.944844556079579,
-      "pvalue": 0.8980122857168223
+      "baseline_rate": 0.2,
+      "statistic": 0.9062335397959487,
+      "pvalue": 0.8432254301005432
     }
   },
   "olc_l1_swept_vs_replan": {
     "collision_reduction": {
-      "proposed_rate": 0.45714285714285713,
-      "baseline_rate": 0.42857142857142855,
-      "statistic": 0.6846412210918483,
-      "pvalue": 0.6016650464328145
+      "proposed_rate": 0.3142857142857143,
+      "baseline_rate": 0.2571428571428571,
+      "statistic": 0.7860677131444761,
+      "pvalue": 0.7046822051125446
     },
     "success_improvement": {
       "proposed_rate": 0.11428571428571428,
@@ -29,30 +29,30 @@
   },
   "olc_quad_swept_vs_pid": {
     "collision_reduction": {
-      "proposed_rate": 0.6857142857142857,
-      "baseline_rate": 0.5142857142857142,
-      "statistic": 0.9565714379648028,
-      "pvalue": 0.9276399475268604
+      "proposed_rate": 0.5428571428571428,
+      "baseline_rate": 0.4857142857142857,
+      "statistic": 0.763289303892742,
+      "pvalue": 0.7103391937326174
     },
     "success_improvement": {
-      "proposed_rate": 0.14285714285714285,
-      "baseline_rate": 0.22857142857142856,
-      "statistic": 0.8909222747179574,
-      "pvalue": 0.8272631529177308
+      "proposed_rate": 0.11428571428571428,
+      "baseline_rate": 0.2,
+      "statistic": 0.9062335397959487,
+      "pvalue": 0.8432254301005432
     }
   },
   "olc_quad_swept_vs_replan": {
     "collision_reduction": {
-      "proposed_rate": 0.6857142857142857,
-      "baseline_rate": 0.42857142857142855,
-      "statistic": 0.9922580214620618,
-      "pvalue": 0.9852250219699478
+      "proposed_rate": 0.5428571428571428,
+      "baseline_rate": 0.2571428571428571,
+      "statistic": 0.996612185963894,
+      "pvalue": 0.9932299471571726
     },
     "success_improvement": {
-      "proposed_rate": 0.14285714285714285,
+      "proposed_rate": 0.11428571428571428,
       "baseline_rate": 0.11428571428571428,
-      "statistic": 0.5,
-      "pvalue": 0.375752382063768
+      "statistic": 0.6452048564313327,
+      "pvalue": 0.5138193569139589
     }
   }
 }

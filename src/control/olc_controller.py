@@ -39,6 +39,8 @@ class OLCConfig:
     col_weight: float = 140.0     # Weight on collision avoidance objective
     d_offset: float = 0.16        # Shift ensuring s_m + d_offset > 0 for quadratic mode
     max_accel_scale: float = 2.0  # Cap on inertia-balancing scale (preserves delay margin)
+    ki_integral: float = 4.0      # Anti-windup integral gain for steady-state bias rejection
+    ki_clip: float = 0.8          # Integral anti-windup clamp (rad*s)
     objective_mode: str = "l1_hinge"  # "l1_hinge" (OSQP) or "quadratic" (Alg. 2 trust region)
     swept_collision: bool = True  # Use ContinuousContactManager swept check vs discrete
     seed: int = 0
@@ -312,6 +314,7 @@ class OLCController:
         T = len(plan.ddqs)
         total_steps = T + max_hold_steps
         ee_goal = env.ee_pos_for_q(q_goal)
+        int_err = np.zeros(n, dtype=float)
         x_prev = np.zeros(2 * n, dtype=float)
         u_prev = np.zeros(n, dtype=float)
         q_prev = state.q.copy()
@@ -324,7 +327,9 @@ class OLCController:
                 q_ref, dq_ref, ddq_ref = q_goal, np.zeros(n), np.zeros(n)
 
             t0 = time.perf_counter()
-            x_t = np.concatenate([self.robot_cfg.wrap_joint_error(state.q - q_ref), state.dq - dq_ref])
+            e_q = self.robot_cfg.wrap_joint_error(state.q - q_ref)
+            x_t = np.concatenate([e_q, state.dq - dq_ref])
+            int_err = np.clip(int_err + e_q * env.control_dt, -cfg.ki_clip, cfg.ki_clip)
 
             if k > 0:
                 w_rec = x_t - (self.A0 @ x_prev + self.B @ u_prev)
@@ -361,7 +366,8 @@ class OLCController:
                 w_feat = np.concatenate(list(w_history) + [np.array([1.0])])
 
             u_res = M @ w_feat
-            u_t = self.K @ x_t + u_res
+            u_int = -cfg.ki_integral * int_err
+            u_t = self.K @ x_t + u_int + u_res
             ddq_cmd = ddq_ref + self.u_scale * u_t
 
             # Soft joint-limit barrier safety guard
@@ -406,6 +412,8 @@ class OLCController:
             state.q_true, state.dq_true, q_goal, env, goal_tol, vel_tol,
             ee_pos=state.ee_pos, ee_goal=ee_goal,
         )
+        final_q_err = float(np.linalg.norm(self.robot_cfg.wrap_joint_error(state.q_true - q_goal)))
+        final_ee_err = float(np.linalg.norm(state.ee_pos - ee_goal))
         compute_s = sum(step_times_ms) / 1000.0
         total_task_time_s = state.sim_time + plan.plan_time_s + compute_s
         return ControllerResult(
@@ -422,4 +430,6 @@ class OLCController:
             total_contacts=total_contacts,
             min_clearance_m=min_clear,
             reached_goal=reached and n_collisions == 0,
+            final_q_err_rad=final_q_err,
+            final_ee_err_m=final_ee_err,
         )

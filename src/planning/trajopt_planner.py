@@ -1,8 +1,10 @@
-"""Outer-loop TrajOpt planner combining:
-  - Hard safety margins, escape-margin retries, and OMPL FreespacePipeline fallback (cmput676-project)
-  - C2 cubic-spline time-parameterization with velocity/acceleration limits and exact
-    ZOH double-integrator (qs, dqs, ddqs) references (ilya)
-  - Multi-robot support (Franka Panda + Kinova Gen3)
+"""Outer-loop TrajOpt planner built on Tesseract.
+
+Supports:
+  - Hard safety margins, zero-margin escape retries, and OMPL FreespacePipeline fallback
+  - C2 cubic-spline time-parameterization respecting joint velocity and acceleration limits,
+    producing exact ZOH double-integrator (qs, dqs, ddqs) references
+  - Multi-robot configurations (Franka Panda and Kinova Gen3)
 """
 from __future__ import annotations
 

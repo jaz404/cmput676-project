@@ -37,7 +37,7 @@ def test_controllers_smoke_and_timing(robot_name):
     assert len(res_pid.q_traj) > 10
     assert res_pid.total_task_time_s > res_pid.sim_time_s
 
-    # 2. TrajOpt Replanning (verify no double-counting of replan compute time!)
+    # 2. TrajOpt Replanning (inner-loop compute excludes TrajOpt solve latency)
     env2, planner2, bridge2, q0, qg = _make_setup(robot_name, "dynamic", dist)
     res_rep = TrajOptReplanController(planner2, err_thresh=0.12, lookahead_s=0.12).run(
         env2, q0, qg, collision_bridge=bridge2
