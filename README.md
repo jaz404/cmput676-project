@@ -102,7 +102,10 @@ python -m src.eval.run_benchmark --robot panda --scenes pillar shelf dynamic --s
 pytest -v tests/
 ```
 
-The original `ilya/` implementation is preserved unchanged under `ilya_original/` for reference.
+**Implementation notes:**
+- `src/__init__.py` sets `OPENBLAS_NUM_THREADS=1` / `OMP_NUM_THREADS=1` by default to prevent multi-thread contention on the small ($154 \times 154$) trust-region eigendecomposition, reducing per-solve time from ~52 ms to ~1.2 ms.
+- `src/env.py` programmatically converts Menagerie MJCFs to direct torque actuation via `mujoco.MjSpec`, attaches payload bodies to `ee_body`, and slices the $7 \times 7$ arm submatrix from the full $n_v \times n_v$ mass matrix so both 7-DoF Gen3 and 9-DoF Panda (with fixed open fingers) share one environment.
+- `src/eval/run_benchmark.py` computes one shared initial nominal `TrajOptPlan` per `(robot, scene)` so all controllers start from the exact same trajectory.
 
 ## Adding a robot
 
